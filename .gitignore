@@ -1,0 +1,28 @@
+# Machine-local model data, profiles, and output
+/AI-Vault/
+/models/
+/runtime/
+/state/
+/outputs/
+/logs/
+/benchmark-results/
+*.gguf
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+
+# Local development and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.key
+*.log
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Capacity Optimisation"
+  short_description: "Measure and improve sustained workload capacity"
+  default_prompt: "Benchmark sustained capacity, find the bottleneck, and validate improvements."

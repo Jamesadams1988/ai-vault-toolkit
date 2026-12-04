@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "local.ai-vault",
+  "name": "Local AI Vault",
+  "version": "1.0.0",
+  "author": "AI Vault contributors",
+  "license": "MIT",
+  "description": "Local model vault, runtime controls and harness compatibility",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "AI Vault",
+    "description": "Choose and control local AI models",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

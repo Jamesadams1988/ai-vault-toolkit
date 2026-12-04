@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Run the controller from the checkout, including through a symlink on PATH."""
+from pathlib import Path
+import runpy
+import sys
+
+source = Path(__file__).resolve().parent
+sys.path.insert(0, str(source))
+sys.dont_write_bytecode = True
+runpy.run_path(str(source / 'controller.py'), run_name='__main__')

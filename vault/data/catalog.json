@@ -1,0 +1,323 @@
+{
+  "models": [
+    {
+      "id": "qwen38-27b",
+      "name": "Qwen3.8 27B · Abliterated",
+      "kind": "text",
+      "harnesses": [
+        "llama"
+      ],
+      "quant": "Q4 · 16.6 GB",
+      "required": [
+        "models/qwen38-27b/Huihui-Qwen3.8-27B-abliterated-UD-DW-Q4_K_M.gguf"
+      ],
+      "model": "models/qwen38-27b/Huihui-Qwen3.8-27B-abliterated-UD-DW-Q4_K_M.gguf",
+      "gpu_layers": 99,
+      "context": 32768,
+      "max_context": 262144,
+      "native_context": 262144,
+      "extended_max_context": 1000000
+    },
+    {
+      "id": "qwen36-35b",
+      "name": "Qwen3.6 35B A3B · Abliterated",
+      "kind": "text",
+      "harnesses": [
+        "llama"
+      ],
+      "quant": "Q4 · 21.7 GB",
+      "required": [
+        "models/qwen36-35b/Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q4_K.gguf"
+      ],
+      "model": "models/qwen36-35b/Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q4_K.gguf",
+      "gpu_layers": 28,
+      "context": 32768,
+      "max_context": 262144,
+      "native_context": 262144,
+      "extended_max_context": 1010000
+    },
+    {
+      "id": "qwen35-122b",
+      "name": "Qwen3.5 122B A10B · Abliterated",
+      "kind": "text",
+      "harnesses": [
+        "llama"
+      ],
+      "quant": "Q3_K_M · 58.6 GB",
+      "required": [
+        "models/qwen35-122b/Qwen3.5-122B-A10B-abliterated.Q3_K_M.gguf"
+      ],
+      "model": "models/qwen35-122b/Qwen3.5-122B-A10B-abliterated.Q3_K_M.gguf",
+      "gpu_layers": 14,
+      "context": 32768,
+      "max_context": 262144,
+      "native_context": 262144,
+      "extended_max_context": 1010000
+    },
+    {
+      "id": "qwen35-9b",
+      "name": "Qwen3.5 9B · Abliterated",
+      "kind": "text",
+      "harnesses": [
+        "llama"
+      ],
+      "quant": "Q5_K_M · 6.5 GB",
+      "required": [
+        "models/qwen35-9b/Huihui-Qwen3.5-9B-abliterated.Q5_K_M.gguf"
+      ],
+      "model": "models/qwen35-9b/Huihui-Qwen3.5-9B-abliterated.Q5_K_M.gguf",
+      "gpu_layers": 99,
+      "context": 32768,
+      "max_context": 262144,
+      "native_context": 262144,
+      "extended_max_context": 1010000
+    },
+    {
+      "id": "qwen35-4b",
+      "name": "Qwen3.5 4B · Abliterated",
+      "kind": "text",
+      "harnesses": [
+        "llama"
+      ],
+      "quant": "Q5_K_M · 3.1 GB",
+      "required": [
+        "models/qwen35-4b/Huihui-Qwen3.5-4B-abliterated.Q5_K_M.gguf"
+      ],
+      "model": "models/qwen35-4b/Huihui-Qwen3.5-4B-abliterated.Q5_K_M.gguf",
+      "gpu_layers": 99,
+      "context": 32768,
+      "max_context": 262144,
+      "native_context": 262144,
+      "extended_max_context": 1010000
+    },
+    {
+      "id": "z-image",
+      "name": "Z-Image Turbo · Abliterated encoder",
+      "kind": "image",
+      "harnesses": [
+        "comfy"
+      ],
+      "quant": "Local open weights",
+      "required": [
+        "models/z-image-turbo/split_files/vae/ae.safetensors",
+        "models/z-image-turbo/split_files/diffusion_models/z_image_turbo_bf16.safetensors",
+        "models/z-image-abliterated-encoder/model.safetensors"
+      ],
+      "context": 0,
+      "max_context": 0
+    },
+    {
+      "id": "wan22-uncensored",
+      "name": "Wan2.2 14B · Uncensored",
+      "kind": "video",
+      "harnesses": [
+        "comfy"
+      ],
+      "quant": "Local open weights",
+      "required": [
+        "models/wan22-uncensored/Wan2.2_I2V_High_R1.safetensors",
+        "models/wan22-uncensored/Wan2.2_I2V_Low_R1.safetensors",
+        "models/wan22-uncensored-loras/Wan2.2_LightX2V_high_n54vv.safetensors",
+        "models/wan22-uncensored-loras/Wan2.2_LightX2V_low_n54vv.safetensors",
+        "models/wan22-components/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+        "models/wan22-components/split_files/vae/wan_2.1_vae.safetensors"
+      ],
+      "context": 0,
+      "max_context": 0
+    },
+    {
+      "id": "wan22-gguf",
+      "name": "Wan2.2 14B GGUF + uncensored LoRAs",
+      "kind": "video",
+      "harnesses": [
+        "comfy"
+      ],
+      "quant": "Local open weights",
+      "required": [
+        "models/wan22-gguf/wan2.2_i2v_high_noise_14B_Q4_K_M.gguf",
+        "models/wan22-gguf/wan2.2_i2v_low_noise_14B_Q4_K_M.gguf",
+        "models/wan22-uncensored-loras/Wan2.2_LightX2V_high_n54vv.safetensors",
+        "models/wan22-uncensored-loras/Wan2.2_LightX2V_low_n54vv.safetensors",
+        "models/wan22-components/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+        "models/wan22-components/split_files/vae/wan_2.1_vae.safetensors"
+      ],
+      "context": 0,
+      "max_context": 0
+    },
+    {
+      "id": "wan22-5b",
+      "name": "Wan2.2 5B · Faster video",
+      "kind": "video",
+      "harnesses": [
+        "comfy"
+      ],
+      "quant": "Local open weights",
+      "required": [
+        "models/wan22-components/split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors",
+        "models/wan22-components/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+        "models/wan22-components/split_files/vae/wan2.2_vae.safetensors"
+      ],
+      "context": 0,
+      "max_context": 0
+    },
+    {
+      "id": "ace15-turbo",
+      "name": "ACE-Step 1.5 Turbo · Music",
+      "kind": "audio",
+      "harnesses": [
+        "comfy"
+      ],
+      "quant": "Local open weights",
+      "required": [
+        "models/ace-step15/checkpoints/ace_step_1.5_turbo_aio.safetensors"
+      ],
+      "context": 0,
+      "max_context": 0
+    },
+    {
+      "id": "ace15-xl",
+      "name": "ACE-Step 1.5 XL Base · Music",
+      "kind": "audio",
+      "harnesses": [
+        "comfy"
+      ],
+      "quant": "Local open weights",
+      "required": [
+        "models/ace-step15/split_files/diffusion_models/acestep_v1.5_xl_base_bf16.safetensors",
+        "models/ace-step15/split_files/text_encoders/qwen_0.6b_ace15.safetensors",
+        "models/ace-step15/split_files/text_encoders/qwen_4b_ace15.safetensors",
+        "models/ace-step15/split_files/vae/ace_1.5_vae.safetensors"
+      ],
+      "context": 0,
+      "max_context": 0
+    },
+    {
+      "id": "stable-audio",
+      "name": "Stable Audio Open · Sound effects",
+      "kind": "audio",
+      "harnesses": [
+        "comfy"
+      ],
+      "quant": "Local open weights",
+      "required": [
+        "models/stable-audio-open/stable-audio-open-1.0.safetensors",
+        "models/t5-base/config.json",
+        "models/t5-base/generation_config.json",
+        "models/t5-base/model.safetensors",
+        "models/t5-base/spiece.model",
+        "models/t5-base/tokenizer.json"
+      ],
+      "context": 0,
+      "max_context": 0
+    },
+    {
+      "id": "chatterbox",
+      "name": "Chatterbox Turbo · Speech",
+      "kind": "speech",
+      "harnesses": [
+        "speech"
+      ],
+      "quant": "Local open weights",
+      "required": [
+        "models/chatterbox-turbo/added_tokens.json",
+        "models/chatterbox-turbo/conds.pt",
+        "models/chatterbox-turbo/merges.txt",
+        "models/chatterbox-turbo/s3gen.safetensors",
+        "models/chatterbox-turbo/s3gen_meanflow.safetensors",
+        "models/chatterbox-turbo/special_tokens_map.json",
+        "models/chatterbox-turbo/t3_turbo_v1.safetensors",
+        "models/chatterbox-turbo/t3_turbo_v1.yaml",
+        "models/chatterbox-turbo/tokenizer_config.json",
+        "models/chatterbox-turbo/ve.safetensors",
+        "models/chatterbox-turbo/vocab.json"
+      ],
+      "context": 0,
+      "max_context": 0
+    },
+    {
+      "id": "northcua-nano",
+      "name": "NorthCUA Nano 9B · Computer use",
+      "kind": "computer-use",
+      "harnesses": [
+        "northcua"
+      ],
+      "quant": "Q4_K_M + vision · 6.1 GiB",
+      "required": [
+        "computer-use/models/NorthCUA-Nano-GGUF/NorthCUA-Nano-Q4_K_M.gguf",
+        "computer-use/models/NorthCUA-Nano-GGUF/mmproj-NorthCUA-Nano-f16.gguf"
+      ],
+      "model": "computer-use/models/NorthCUA-Nano-GGUF/NorthCUA-Nano-Q4_K_M.gguf",
+      "gpu_layers": 99,
+      "context": 16384,
+      "max_context": 16384
+    },
+    {
+      "id": "inkling2-mini-uncensored",
+      "name": "Inkling 2 Mini · Uncensored",
+      "kind": "text",
+      "harnesses": [
+        "llama-inkling"
+      ],
+      "quant": "AD-Q4_K · 16.5 GB",
+      "required": [
+        "models/inkling2-mini-uncensored/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+        "models/inkling2-mini-uncensored/mmproj-Inkling-2-Mini-Uncensored-F16.gguf"
+      ],
+      "model": "models/inkling2-mini-uncensored/Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+      "gpu_layers": 99,
+      "context": 262144,
+      "max_context": 262144
+    },
+    {
+      "id": "minimax-h3-q4",
+      "name": "MiniMax H3 · Video + native audio",
+      "kind": "video",
+      "harnesses": [
+        "comfy"
+      ],
+      "quant": "Pruned Q4_K + Q2 encoder · 30.3 GB",
+      "required": [
+        "models/minimax-h3-q4/minimax_h3_fl2va_pruned-Q4_K.gguf",
+        "models/minimax-h3-q4/qwen3vl_32b_minimax_h3-Q2_K_M.gguf",
+        "models/minimax-h3-q4/vae/minimax_h3_audio_vae_fp32.safetensors",
+        "models/minimax-h3-q4/vae/minimax_h3_video_vae_fp16.safetensors"
+      ],
+      "model": "models/minimax-h3-q4/minimax_h3_fl2va_pruned-Q4_K.gguf",
+      "context": 16384
+    },
+    {
+      "id": "qwen4-35b-iq2-xs",
+      "name": "Qwen4 35B A3B · IQ2_XS",
+      "kind": "text",
+      "harnesses": [
+        "llama"
+      ],
+      "quant": "IQ2_XS · 24.23 GB",
+      "engine": "b12987-qwen4",
+      "required": [
+        "models/qwen4-35b-iq2-xs/Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf"
+      ],
+      "model": "models/qwen4-35b-iq2-xs/Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf",
+      "context": 8192,
+      "max_context": 262144,
+      "native_context": 1048576
+    },
+    {
+      "id": "qwen4-35b-iq3-s",
+      "name": "Qwen4 35B A3B · IQ3_S",
+      "kind": "text",
+      "harnesses": [
+        "llama"
+      ],
+      "quant": "IQ3_S · 31.09 GB",
+      "engine": "b12987-qwen4",
+      "required": [
+        "models/qwen4-35b-iq3-s/Qwen4-35B-A3B-Uncensored-AD-IQ3_S.gguf"
+      ],
+      "model": "models/qwen4-35b-iq3-s/Qwen4-35B-A3B-Uncensored-AD-IQ3_S.gguf",
+      "context": 8192,
+      "max_context": 8192,
+      "native_context": 1048576
+    }
+  ]
+}
