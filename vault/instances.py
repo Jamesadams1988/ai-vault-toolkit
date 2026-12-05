@@ -16,6 +16,7 @@ from engines import HARNESSES, command, comfy_dir, llama_library_path
 from library import ROOT, STATE, assets, lock, model_by_id, profile_for, read, verified
 from resources import (
     available_after_reservations,
+    device_identity,
     fit,
     gpu_by_pid,
     gpu_id,
@@ -110,7 +111,7 @@ def instances():
     return rows
 
 
-def allocatable(rows, reuse=None):
+def allocatable(rows, reuse=None, *, device=None, usage=None, anonymous=None):
     if reuse and not any(r["id"] == reuse and r["active"] for r in rows):
         raise ValueError("Reuse requires an active compatible instance")
     # Reservations from other devices still count against host memory.
@@ -120,9 +121,18 @@ def allocatable(rows, reuse=None):
             continue
         config = dict(r["profile"])
         if r.get("gpu") != gpu_id():
+            # A different integrated GPU still draws its pending allocations from RAM.
+            if (r.get("device") or {}).get("unified_memory"):
+                config["host_required_bytes"] = config.get("host_required_bytes", 0) + (
+                    config.get("gpu_required_mib", 0) * 1024**2
+                )
             config["gpu_required_mib"] = 0
         records.append(dict(r, profile=config))
-    return available_after_reservations(hardware(), records, gpu_by_pid())
+    if device is None:
+        device = hardware()
+    if usage is None:
+        usage = gpu_by_pid() if device.get("gpu_api", "nvidia-smi") == "nvidia-smi" else {}
+    return available_after_reservations(device, records, usage, anonymous)
 
 
 def admission(model, profile, rows, reuse=None):
@@ -185,7 +195,7 @@ def performance_lock(tuning=False):
         yield
 
 
-def engine_environment(harness, profile, port, executable=None):
+def engine_environment(harness, profile, port, executable=None, device=None):
     environment = dict(
         AI_VAULT_ROOT=str(ROOT),
         AI_VAULT_PORT=str(port),
@@ -213,7 +223,8 @@ def engine_environment(harness, profile, port, executable=None):
         paths = llama_library_path(executable, environment.get("LD_LIBRARY_PATH", ""))
         if paths:
             environment["LD_LIBRARY_PATH"] = paths
-    device = hardware()
+    if device is None:
+        device = hardware()
     backend = device.get("backend")
     if device.get("gpu_api") == "vulkan":
         environment["GGML_VK_VISIBLE_DEVICES"] = gpu_id()
@@ -272,94 +283,101 @@ def start(args):
 
 
 def start_configured(model, harness, profile, instance=None, add=False):
+    with performance_lock(), lock():
+        return start_locked(model, harness, profile, instance, add)
+
+
+def start_locked(model, harness, profile, instance=None, add=False):
+    """Launch while the caller holds both the performance and controller locks."""
     identity = instance or (
         model["id"][:28] + "-" + uuid.uuid4().hex[:6] if add else "primary"
     )
     service = unit(identity)
-    with performance_lock(), lock():
-        files = assets()
-        if not all(verified(n, files[n]) for n in model["required"]):
-            raise ValueError(
-                "Download or verify every required model file before starting."
-            )
-        if profile.get("recipe_engine"):
-            from hub import selected_adapter
+    files = assets()
+    if not all(verified(n, files[n]) for n in model["required"]):
+        raise ValueError(
+            "Download or verify every required model file before starting."
+        )
+    if profile.get("recipe_engine"):
+        from hub import selected_adapter
 
-            selected = selected_adapter(model["id"])
-            if (selected["id"] if selected else None) != profile.get("adapter"):
-                raise ValueError(
-                    "The adapter selection changed. Choose its measured recipe."
-                )
-        rows = instances()
-        active = next((r for r in rows if r["id"] == identity and r["active"]), None)
-        if active:
-            if (
-                profile.get("recipe_engine")
-                and active["harness"] == harness
-                and active["model"] == model["id"]
-                and active["profile"]["id"] == profile["id"]
-            ):
-                return dict(
-                    message="Reusing optimized local instance",
-                    instance=identity,
-                    url=active["url"],
-                    api_model=active["api_model"],
-                    api_path=active["api_path"],
-                )
+        selected = selected_adapter(model["id"])
+        if (selected["id"] if selected else None) != profile.get("adapter"):
             raise ValueError(
-                "This instance is already active. Choose another name or stop it first."
+                "The adapter selection changed. Choose its measured recipe."
             )
-        check = admission(model["id"], profile, rows)
-        if not check["fits"]:
-            raise ValueError(check["reason"])
-        port = free_port(harness, rows)
-        argv = command(model, harness, profile, port)
-        environment = engine_environment(harness, profile, port, argv[0])
-        (ROOT / "logs").mkdir(parents=True, exist_ok=True, mode=0o700)
-        log = ROOT / "logs" / (identity + ".log")
-        log.touch(mode=0o600, exist_ok=True)
-        options = [
-            "systemd-run",
-            "--user",
-            "--quiet",
-            "--collect",
-            "--service-type=exec",
-            "--unit=" + service,
-            "--property=LimitCORE=0",
-            "--property=TimeoutStopSec=30",
-            "--property=StandardOutput=append:" + str(log),
-            "--property=StandardError=append:" + str(log),
-        ]
-        record = dict(
-            id=identity,
-            model=model["id"],
-            harness=harness,
-            profile=profile,
-            context=profile["context"],
-            sessions=profile["sessions"],
-            port=port,
-            url=f"http://127.0.0.1:{port}",
-            gpu=gpu_id(),
-            api_model=profile.get("api_model", model["id"]),
-            api_path="/v1" if harness not in ("comfy", "speech") else None,
+    rows = instances()
+    active = next((r for r in rows if r["id"] == identity and r["active"]), None)
+    if active:
+        if (
+            profile.get("recipe_engine")
+            and active["harness"] == harness
+            and active["model"] == model["id"]
+            and active["profile"]["id"] == profile["id"]
+        ):
+            return dict(
+                message="Reusing optimized local instance",
+                instance=identity,
+                url=active["url"],
+                api_model=active["api_model"],
+                api_path=active["api_path"],
+            )
+        raise ValueError(
+            "This instance is already active. Choose another name or stop it first."
         )
-        path = STATE / "instances" / (identity + ".json")
-        # Publish first so a controller interruption after systemd accepts the unit
-        # cannot orphan a running service. An inactive record is ignored on retry.
-        write_json(path, record)
-        result = subprocess.run(
-            [
-                *options,
-                *("--setenv=" + k + "=" + v for k, v in environment.items()),
-                "--",
-                *argv,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        if result.returncode:
-            raise ValueError(result.stderr.strip() or "systemd could not launch engine")
+    check = admission(model["id"], profile, rows)
+    if not check["fits"]:
+        raise ValueError(check["reason"])
+    port = free_port(harness, rows)
+    argv = command(model, harness, profile, port)
+    device = hardware()
+    environment = engine_environment(harness, profile, port, argv[0], device)
+    (ROOT / "logs").mkdir(parents=True, exist_ok=True, mode=0o700)
+    log = ROOT / "logs" / (identity + ".log")
+    log.touch(mode=0o600, exist_ok=True)
+    options = [
+        "systemd-run",
+        "--user",
+        "--quiet",
+        "--collect",
+        "--service-type=exec",
+        "--unit=" + service,
+        "--property=LimitCORE=0",
+        "--property=TimeoutStopSec=30",
+        "--property=StandardOutput=append:" + str(log),
+        "--property=StandardError=append:" + str(log),
+    ]
+    record = dict(
+        id=identity,
+        model=model["id"],
+        harness=harness,
+        profile=profile,
+        context=profile["context"],
+        sessions=profile["sessions"],
+        port=port,
+        url=f"http://127.0.0.1:{port}",
+        gpu=gpu_id(),
+        device=device_identity(device),
+        api_model=profile.get("api_model", model["id"]),
+        api_path="/v1" if harness not in ("comfy", "speech") else None,
+    )
+    path = STATE / "instances" / (identity + ".json")
+    # Publish first so a controller interruption after systemd accepts the unit
+    # cannot orphan a running service. An inactive record is ignored on retry.
+    write_json(path, record)
+    result = subprocess.run(
+        [
+            *options,
+            *("--setenv=" + k + "=" + v for k, v in environment.items()),
+            "--",
+            *argv,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or "systemd could not launch engine")
     return dict(
         message="Starting local model",
         instance=identity,
@@ -371,19 +389,23 @@ def start_configured(model, harness, profile, instance=None, add=False):
 
 def stop(identity):
     with lock():
-        rows = instances()
-        if identity is not None:
-            unit(identity)
-            if not any(r["id"] == identity for r in rows):
-                return dict(message="Instance is inactive")
-        targets = [r for r in rows if (identity is None or r["id"] == identity)]
-        for row in targets:
-            subprocess.run(
-                ["systemctl", "--user", "stop", unit(row["id"])],
-                check=True,
-                timeout=45,
-                capture_output=True,
-            )
+        return stop_locked(identity)
+
+
+def stop_locked(identity):
+    rows = instances()
+    if identity is not None:
+        unit(identity)
+        if not any(r["id"] == identity for r in rows):
+            return dict(message="Instance is inactive")
+    targets = [r for r in rows if (identity is None or r["id"] == identity)]
+    for row in targets:
+        subprocess.run(
+            ["systemctl", "--user", "stop", unit(row["id"])],
+            check=True,
+            timeout=45,
+            capture_output=True,
+        )
     return dict(
         message="Stopped selected Vault instances", instances=[r["id"] for r in targets]
     )

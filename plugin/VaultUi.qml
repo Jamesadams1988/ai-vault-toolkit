@@ -1,21 +1,26 @@
 import QtQuick
 import QtQuick.Controls.Basic as Controls
 import QtQuick.Layouts
-import qs.Commons as Commons
+import "style"
 
 Item {
+    component Card: Rectangle {
+        color: Theme.panel
+        border.color: Theme.line
+        radius: 9
+    }
     component Label: Text {
         textFormat: Text.PlainText
         font.family: "Inter"
         font.pixelSize: 14
-        color: Commons.Color.popups.text
+        color: Theme.text
         verticalAlignment: Text.AlignVCenter
         wrapMode: Text.Wrap
     }
 
     component Hint: Label {
         font.pixelSize: 12
-        opacity: 0.72
+        color: Theme.muted
     }
 
     component Heading: Label {
@@ -26,8 +31,7 @@ Item {
     component Rule: Rectangle {
         Layout.fillWidth: true
         implicitHeight: 1
-        color: Commons.Color.popups.text
-        opacity: 0.13
+        color: Theme.line
     }
 
     component Action: Controls.Button {
@@ -35,10 +39,10 @@ Item {
         property bool primary: false
         property bool quiet: false
         property bool selected: false
-        padding: 12
+        padding: Theme.compact ? 8 : 12
         topPadding: 6
         bottomPadding: 6
-        implicitHeight: 32
+        implicitHeight: Theme.compact ? 28 : 34
         implicitWidth: implicitContentWidth + leftPadding + rightPadding
         hoverEnabled: true
         opacity: enabled ? 1 : 0.45
@@ -46,16 +50,16 @@ Item {
             text: button.text
             font.pixelSize: 12
             font.weight: Font.DemiBold
-            color: button.primary ? Commons.Color.background : button.selected ? Commons.Color.accent : Commons.Color.popups.text
+            color: button.primary ? (Theme.light ? "#ffffff" : "#171715") : button.selected ? Theme.accent : Theme.text
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.NoWrap
             elide: Text.ElideRight
         }
         background: Rectangle {
             radius: 5
-            color: button.primary ? Commons.Color.accent : button.hovered || button.selected ? Commons.Color.menu.selectedBackground : "transparent"
+            color: button.primary ? Theme.accent : button.hovered || button.selected ? Theme.raised : "transparent"
             border.width: button.visualFocus ? 2 : button.primary || button.quiet ? 0 : 1
-            border.color: button.visualFocus || button.selected ? Commons.Color.accent : Qt.alpha(Commons.Color.popups.text, 0.23)
+            border.color: button.visualFocus || button.selected ? Theme.accent : Qt.alpha(Theme.text, 0.23)
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
     }
@@ -67,16 +71,16 @@ Item {
         font.pixelSize: 14
         leftPadding: 13
         rightPadding: 12
-        color: Commons.Color.popups.text
-        placeholderTextColor: Qt.alpha(Commons.Color.popups.text, 0.58)
-        selectionColor: Commons.Color.accent
-        selectedTextColor: Commons.Color.background
+        color: Theme.text
+        placeholderTextColor: Qt.alpha(Theme.text, 0.58)
+        selectionColor: Theme.accent
+        selectedTextColor: Theme.bg
         selectByMouse: true
         maximumLength: 180
         background: Rectangle {
             radius: 6
-            color: Qt.alpha(Commons.Color.popups.text, 0.035)
-            border.color: field.activeFocus ? Commons.Color.accent : Qt.alpha(Commons.Color.popups.text, 0.28)
+            color: Qt.alpha(Theme.text, 0.035)
+            border.color: field.activeFocus ? Theme.accent : Qt.alpha(Theme.text, 0.28)
         }
     }
 
@@ -92,7 +96,7 @@ Item {
         property string note: ""
         spacing: 12
         Layout.fillWidth: true
-        Layout.minimumHeight: 55
+        Layout.minimumHeight: Theme.compact ? 42 : 55
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 3

@@ -91,13 +91,67 @@ class WidgetTest(unittest.TestCase):
     def test_engine_setup_help(self):
         state = Path(self.env["XDG_RUNTIME_DIR"]) / "model-state.json"
         state.write_text(json.dumps({"missing_engine": True}))
+        self.click("Find")
         self.until(lambda s: s["results"] == ["sample"])
         self.click("Use model")
         self.until(lambda s: not s["options"]["engines"][0]["available"])
         self.assertTrue(self.ipc("click", "Engine setup help"))
         self.until(lambda s: s["message"] == "docs completed")
 
+    def test_live_settings_compact_and_workspaces(self):
+        state = Path(self.env["XDG_RUNTIME_DIR"]) / "model-state.json"
+        state.write_text(json.dumps({"optimized": True, "running": True}))
+        self.until(lambda s: s["page"] == "capacity" and s["instances"] == 1)
+        self.click("Workspace name")
+        self.type_query("Voice desk")
+        self.click("Save workspace")
+        self.until(lambda s: any(w["name"] == "Voice desk" for w in s["workspaces"]))
+        self.click("Unload")
+        self.until(lambda s: s["instances"] == 0)
+        self.click("Restore")
+        self.until(lambda s: s["instances"] == 1)
+        self.click("Remove")
+        self.click("Confirm removal")
+        self.until(lambda s: not s["workspaces"])
+        self.click("Live")
+        self.until(lambda s: s["samples"] >= 2 and any("loaded" in e["message"] for e in s["events"]))
+        self.click("Inspect")
+        self.click("Settings")
+        self.click("Stacked bar")
+        self.click("Light")
+        self.until(lambda s: s["appearance"]["display"] == "bar" and s["appearance"]["theme"] == "light")
+        pref_file = Path(self.env["XDG_CONFIG_HOME"]) / "ai-vault-appearance.ini"
+        self.wait(lambda: pref_file.is_file() and "light" in pref_file.read_text() and "bar" in pref_file.read_text())
+        self.click("System")
+        self.until(lambda s: s["appearance"]["theme"] == "system")
+        self.click("Shown")
+        self.until(lambda s: len(s["appearance"]["widgets"]) == 3)
+        self.click("Reset appearance")
+        self.until(lambda s: s["appearance"]["display"] == "cylinder" and len(s["appearance"]["widgets"]) == 4)
+        self.click("Compact")
+        self.until(lambda s: s["compact"])
+        self.click("Inspect")
+        self.until(lambda s: s["page"] == "live" and not s["compact"])
+
+    def test_fit_conflict_and_unknown(self):
+        state = Path(self.env["XDG_RUNTIME_DIR"]) / "model-state.json"
+        for fit in ("conflict", "unknown"):
+            state.write_text(json.dumps({"optimized": True, "fit": fit}))
+            self.click("My models")
+            self.click("Use model")
+            self.click("Start model")
+            self.until(lambda s: s["preview"].get("state") == fit)
+            self.assertFalse(self.ipc("click", "Load model"))
+            if fit == "conflict":
+                self.assertEqual(self.ipc("state")["preview"]["shortfall_mib"], 4096)
+                self.click("Find a smaller model")
+                self.until(lambda s: s["page"] == "find")
+            else:
+                self.click("Configure or optimize")
+                self.until(lambda s: s["page"] == "library")
+
     def test_find_and_run(self):
+        self.click("Find")
         self.until(lambda s: s["results"] == ["sample"])
         self.click("Include larger models")
         self.until(lambda s: "larger" in s["results"])
@@ -138,8 +192,10 @@ class WidgetTest(unittest.TestCase):
         self.click("My models")
         self.click("Use model")
         self.click("Start model")
+        self.until(lambda s: s["preview"].get("state") == "fits")
+        self.click("Load model")
         self.until(lambda s: s["instances"] == 1)
-        self.click("‹ Back")
+        self.click("My models")
         self.click("Stop")
         self.until(lambda s: s["instances"] == 0)
 

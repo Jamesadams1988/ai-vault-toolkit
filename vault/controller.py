@@ -10,8 +10,9 @@ import webbrowser
 from pathlib import Path
 
 import browser_commands
+import dashboard
 from engines import HARNESSES, installed
-from instances import admission, allocatable, instances, start, stop
+from instances import admission, instances, start, stop
 from library import (
     BASE,
     DATA,
@@ -48,17 +49,17 @@ COMMANDS = [
     "logs",
     "workflow",
     *browser_commands.COMMANDS,
+    *dashboard.COMMANDS,
 ]
 
 
-def status(usage=False):
+def status(usage=False, with_dashboard=False):
     rows = instances()
     if usage:
         from instance_usage import attach_usage
 
         attach_usage(rows)
-    gpu = hardware()
-    available = allocatable(rows)
+    gpu, available, capacity = dashboard.sample(rows)
     gpu.update(
         reserved_mib=available["reserved_mib"],
         allocatable_mib=available.get("free_mib"),
@@ -102,7 +103,7 @@ def status(usage=False):
         for h, details in HARNESSES.items()
     ]
     active = [r for r in rows if r["active"]]
-    return dict(
+    result = dict(
         commands=COMMANDS,
         models=models,
         profiles=profiles,
@@ -125,6 +126,7 @@ def status(usage=False):
         storage_location="local",
         errors=[],
     )
+    return dashboard.extend_dashboard(result, gpu, available, capacity) if with_dashboard else result
 
 
 def show_local(path):
@@ -181,12 +183,17 @@ def parse():
     p.add_argument(
         "--output", type=Path, help="Write the HTML report without opening a browser"
     )
+    dashboard.add_arguments(sub)
     browser_commands.add_arguments(sub)
     return parser.parse_args()
 
 
 def main(args):
     action = args.action
+    if action == "dashboard":
+        return status(args.usage, with_dashboard=True)
+    if action in dashboard.COMMANDS:
+        return dashboard.run(args)
     if action in browser_commands.COMMANDS:
         return browser_commands.run(args)
     if action == "catalog":

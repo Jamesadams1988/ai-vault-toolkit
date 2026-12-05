@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 RESERVE_MIB = 4096
+HOST_RESERVE_BYTES = 2 * 1024**3
 
 
 def gpu_id():
@@ -14,6 +15,14 @@ def gpu_id():
     if not index.isdecimal():
         raise ValueError("AI_VAULT_GPU must be a numeric device index")
     return index
+
+
+def device_identity(device):
+    """Comparable local hardware details for measured workspace profiles."""
+    return {key: device.get(key) for key in (
+        "architecture", "backend", "device_name", "gpu_api", "unified_memory",
+        "total_mib", "host_total_bytes",
+    )}
 
 
 def smi(query):
@@ -215,11 +224,12 @@ def host_anon_by_pid(instances):
     return result
 
 
-def available_after_reservations(resources, instances, usage):
+def available_after_reservations(resources, instances, usage, anonymous=None):
     result = dict(resources)
     reserved = 0
     host_reserved = 0
-    anonymous = host_anon_by_pid(instances)
+    if anonymous is None:
+        anonymous = host_anon_by_pid(instances)
     for instance in instances:
         if not instance.get("active"):
             continue
@@ -231,12 +241,15 @@ def available_after_reservations(resources, instances, usage):
             host_reserved += max(
                 0, host_expected - anonymous.get(instance.get("pid"), 0)
             )
+    # On an integrated GPU, its unallocated promises will draw from system RAM too.
+    if result.get("unified_memory"):
+        host_reserved += reserved * 1024**2
     if result.get("free_mib") is not None:
-        result["free_mib"] = max(0, result["free_mib"] - reserved)
+        result["free_balance_mib"] = result["free_mib"] - reserved
+        result["free_mib"] = max(0, result["free_balance_mib"])
     if result.get("host_available_bytes") is not None:
-        result["host_available_bytes"] = max(
-            0, result["host_available_bytes"] - host_reserved
-        )
+        result["host_balance_bytes"] = result["host_available_bytes"] - host_reserved
+        result["host_available_bytes"] = max(0, result["host_balance_bytes"])
     result["host_reserved_bytes"] = host_reserved
     result["reserved_mib"] = reserved
     return result
@@ -262,6 +275,8 @@ def fit(profile, resources):
             reason="GPU resource information unavailable",
         )
     host_required = profile.get("host_required_bytes")
+    if resources.get("unified_memory") and not profile.get("cpu_only"):
+        host_required = (host_required or 0) + required * 1024**2
     if host_required is not None:
         available = resources.get("host_available_bytes")
         if available is None:
@@ -272,9 +287,7 @@ def fit(profile, resources):
                 code="host_telemetry_unavailable",
                 reason="Host RAM information unavailable",
             )
-        if resources.get("unified_memory") and not profile.get("cpu_only"):
-            host_required += required * 1024**2
-        if host_required + 2 * 1024**3 > available:
+        if host_required + HOST_RESERVE_BYTES > available:
             return dict(
                 fits=False,
                 measured=True,

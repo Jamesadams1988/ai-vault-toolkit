@@ -30,7 +30,10 @@ ShellRoot {
                         page: widget.page, source: widget.source, query: widget.findText,
                         results: widget.results.map(row => row.id), error: widget.findError,
                         options: widget.options, busy: widget.working, addons: widget.addonResults.length,
-                        instances: widget.runningModels.length, message: widget.feedback
+                        instances: widget.runningModels.length, message: widget.feedback,
+                        preview: widget.previewData, previewId: widget.previewId, compact: widget.compactPanel,
+                        appearance: widget.appearance, samples: widget.history.samples.length,
+                        events: widget.history.events, workspaces: widget.inventory.workspaces || []
                     })
                 }
 

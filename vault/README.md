@@ -2,6 +2,20 @@
 
 Explore 18 models for text, speech, images, video, music and computer vision. The catalog includes 159 saved inference configurations and eight ComfyUI API workflows. Python 3.11 or newer can inspect the catalog, workflows and launch settings on Linux without downloading models. Use a Linux user systemd manager to run a service. The finder can use system RAM on CPU-only machines and can query graphics memory using NVIDIA telemetry, Vulkan heap budgets or AMD kernel counters. Hardware detection and compatible engines determine which choices appear.
 
+## Capacity dashboard and workspaces
+
+`ai-vault dashboard --usage` returns a capacity snapshot, model library, running instances, saved workspaces and the counters the engines expose. Omit `--usage` to skip scraping serving endpoints. On a discrete GPU the panel keeps the 4 GiB GPU reserve visible. CPU and shared-memory views account for system RAM separately. Other processes and outstanding reservations can reduce the amount available to another model.
+
+```sh
+ai-vault preview MODEL --engine llama
+ai-vault load MODEL --engine llama
+ai-vault workspace save 'Code and voice'
+ai-vault workspace list
+ai-vault workspace restore 'Code and voice'
+```
+
+`preview` reports a measured fit, a shortfall, or the need for a fit check. Supply `--profile ID` to preview or load a particular measured configuration. Each new load rechecks capacity and creates a named instance. Workspace restoration checks device identity, profiles and combined capacity, preserves existing compatible instances, and reports which new services are starting. Read `dashboard` again to check readiness. Use `stop --instance NAME` to unload an instance or `workspace delete NAME` to remove a saved definition.
+
 ## Find, download and run
 
 `find` checks available memory, existing Vault reservations and storage at `AI_VAULT_ROOT`. For ordinary GGUF text models it estimates a short-context working set from weight size and room for cache and runtime buffers. GPU and system RAM are separate budgets. Integrated GPUs share RAM with the CPU. On machines without usable graphics telemetry, standalone GGUF models can still qualify for CPU inference. Linux cgroup RAM limits count toward the available budget. `AI_VAULT_BACKEND=cpu` explicitly selects the CPU path.

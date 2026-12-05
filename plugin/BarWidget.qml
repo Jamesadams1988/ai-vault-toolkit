@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import "style"
 import qs.Ui
 import qs.Commons as Commons
 
@@ -12,7 +13,19 @@ BarWidget {
     readonly property string controller: setting("controller", Quickshell.env("AI_VAULT_COMMAND") || "ai-vault")
     readonly property bool popoutSwitchClosing: false
     property bool opened: false
-    property string page: "find"
+    property string page: "capacity"
+    property bool compactPanel: false
+    readonly property var appearance: Theme.prefs
+    readonly property var history: liveHistory
+    property string previewId: ""
+    property string previewEngine: ""
+    property string previewProfile: ""
+    property var previewData: ({})
+    readonly property bool previewBusy: fitJob.busy
+    property var lastOptimization: ({})
+    property string optimizeAfterAttach: ""
+    readonly property bool previewValid: !statusError && !previewBusy && previewId.length > 0 && previewData.state === "fits"
+    LiveHistory { id: liveHistory }
     property string source: "catalog"
     property bool larger: false
     property string findText: ""
@@ -46,19 +59,62 @@ BarWidget {
 
     function t(key) { return strings.t(key) }
     function size(bytes) {
-        return bytes > 0 ? Commons.I18n.formatNumber(bytes / 1000000000, bytes >= 10000000000 ? 0 : 1) + " GB" : ""
+        if (typeof bytes !== "number" || bytes <= 0) return ""
+        if (bytes < 1000000) return Commons.I18n.formatNumber(bytes / 1000, 1) + " kB"
+        if (bytes < 100000000) return Commons.I18n.formatNumber(bytes / 1000000, 1) + " MB"
+        return Commons.I18n.formatNumber(bytes / 1000000000, bytes >= 10000000000 ? 0 : 1) + " GB"
     }
     function kind(id) { return id ? strings.t("kind." + id, id) : "" }
+    function gib(mib) {
+        return typeof mib === "number" && Number.isFinite(mib)
+            ? Commons.I18n.formatNumber(mib / 1024, mib > 0 && mib < 100 ? 2 : (mib % 1024 ? 1 : 0)) + " GiB"
+            : "Unmeasured"
+    }
+    function modelColor(id) { return Theme.modelColor(id) }
+    function poolTitle() {
+        const pool = (inventory.capacity || {}).pool
+        return pool === "shared" ? "Shared" : pool === "host" ? "System" : pool === "gpu" ? "GPU" : "Device"
+    }
+    function previewModel(id, engine, profile) {
+        if (!id) return
+        const previous = previewId === id && previewEngine === (engine || "auto") && previewProfile === (profile || "")
+        previewId = id
+        previewEngine = engine || "auto"
+        previewProfile = profile || ""
+        if (!previous) previewData = {}
+        page = "capacity"
+        compactPanel = false
+        queryPreview()
+    }
+    function queryPreview() {
+        if (!previewId) return
+        const args = ["preview", previewId, "--engine", previewEngine]
+        if (previewProfile) args.push("--profile", previewProfile)
+        fitJob.request(args)
+    }
+    function clearPreview() { previewId = ""; previewEngine = ""; previewProfile = ""; previewData = {} }
+    function loadPreview() {
+        if (working || !previewValid) return
+        const args = ["load", previewId, "--engine", previewData.engine || previewEngine]
+        const profile = previewData.profile || previewProfile
+        if (typeof profile === "string" && profile) args.push("--profile",profile)
+        act(args, "Loading model…")
+    }
+    function attachAndOptimize(model, adapter) {
+        if (working) return
+        optimizeAfterAttach = model
+        act(["use-adapter",model,adapter],"Attaching adapter…")
+    }
     function open() {
         opened = true
         refresh()
         if (page === "find" && source === "catalog") search()
         if (selectedId) loadOptions()
     }
-    function close() { opened = false }
+    function close() { opened = false; liveHistory.previous = null }
     function toggle() { if (opened) close(); else open() }
     function closeForPopoutSwitch() { close() }
-    function refresh() { if (!statusJob.busy) statusJob.request(["status"]) }
+    function refresh() { if (!statusJob.busy) statusJob.request(opened ? ["dashboard", "--usage"] : ["dashboard"]) }
     function search() {
         findDelay.stop()
         findSubmitted = true
@@ -90,6 +146,8 @@ BarWidget {
     }
     function go(destination) {
         page = destination
+        compactPanel = false
+        if (destination !== "capacity") clearPreview()
         if (destination === "library") modelDetail = false
         if (destination === "addons" && !selectedId && library.length) chooseModel(library[0].id)
         if (destination === "find" && source === "catalog") search()
@@ -107,6 +165,8 @@ BarWidget {
         loadOptions()
     }
     function manage(id) {
+        clearPreview()
+        compactPanel = false
         chooseModel(id)
         page = "library"
         modelDetail = true
@@ -137,7 +197,8 @@ BarWidget {
     }
 
     Timer { id: findDelay; interval: 250; onTriggered: root.search() }
-    Timer { interval: root.opened ? 5500 : 30000; repeat: true; running: true; onTriggered: root.refresh() }
+    Timer { interval: root.opened ? 3000 : 30000; repeat: true; running: true; onTriggered: root.refresh() }
+    Component.onCompleted: Qt.callLater(refresh)
     VaultRequest {
         id: statusJob
         controller: root.controller
@@ -146,6 +207,8 @@ BarWidget {
             root.statusError = error
             if (error) return
             root.inventory = data
+            if (root.opened && job.command.includes("--usage")) liveHistory.record(data)
+            if (root.opened && root.page === "capacity" && root.previewId && !root.working && !fitJob.busy) root.queryPreview()
             if (root.selectedId && !root.selected) {
                 root.selectedId = ""
                 root.options = {}
@@ -154,6 +217,16 @@ BarWidget {
                 root.browsed = false
             }
             if (root.page === "addons" && !root.selectedId && root.library.length) root.chooseModel(root.library[0].id)
+        }
+    }
+    VaultRequest {
+        id: fitJob
+        controller: root.controller
+        failureText: "Fit check unavailable"
+        onFinished: (data,error) => {
+            const cmd = job.command
+            if (cmd[4] !== root.previewId || cmd[6] !== root.previewEngine || (cmd[8] || "") !== root.previewProfile) return
+            root.previewData = error ? {state:"unknown",reason:error} : data
         }
     }
     VaultRequest {
@@ -197,94 +270,33 @@ BarWidget {
             root.activity = ""
             const message = error || data.message || root.t("done")
             root.feedback = data.path && !message.includes(data.path) ? message + "\n" + data.path : message
-            statusJob.request(["status"])
+            const command = job.command[3]
+            if (command === "optimize") root.lastOptimization = Object.assign({},data,{model:job.command[4],engine:job.command[6],failure:error})
+            if (!error && command === "load") root.clearPreview()
+            statusJob.request(root.opened ? ["dashboard","--usage"] : ["dashboard"])
+            if (command === "use-adapter" && root.optimizeAfterAttach) {
+                const model = root.optimizeAfterAttach
+                root.optimizeAfterAttach = ""
+                if (!error) root.act(["optimize",model,"--engine","llama"],"Optimizing the combined model and adapter…")
+            }
             if (root.selectedId && job.command[3] !== "download") root.loadOptions()
             if (!error && job.command[3] === "download" && root.page === "find") root.search()
         }
     }
     WidgetButton {
         id: icon
-        anchors.fill: parent
-        bar: root.bar
-        text: root.runningModels.length ? "AI ●" : "AI"
-        tooltipText: root.t("title")
-        onPressed: root.toggle()
+        anchors.fill:parent
+        bar:root.bar
+        text:root.vertical ? "AV" : root.runningModels.length ? "AV  ● "+root.runningModels.length : "AV"
+        tooltipText:"AI Vault  ·  "+root.runningModels.length+" running  ·  "+root.gib((root.inventory.capacity || {}).available_mib)+" available"
+        onPressed:root.toggle()
     }
     KeyboardPanel {
-        id: panel
-        anchorItem: icon
-        bar: root.bar
-        owner: root
-        open: root.opened
-        contentWidth: Math.min(590, (screen ? screen.width : 620) - 28)
-        contentHeight: Math.min(650, (screen ? screen.height : 780) - root.barSize - 34)
-        padding: contentWidth < 430 ? 14 : 22
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 12
-            RowLayout {
-                Layout.fillWidth: true
-                VaultUi.Label { text: root.t("title"); font.pixelSize: 18; font.bold: true; Layout.fillWidth: true }
-                VaultUi.Hint {
-                    readonly property var resources: root.inventory.hardware || {}
-                    readonly property bool gpu: typeof resources.free_mib === "number"
-                    readonly property var gib: gpu ? resources.free_mib / 1024 : resources.host_available_bytes / 1073741824
-                    visible: gib > 0 && !root.statusError
-                    text: visible ? root.t(gpu ? "gpuAvailable" : "ramAvailable").arg(Commons.I18n.formatNumber(gib, 1)) : ""
-                }
-                VaultUi.Action {
-                    text: "×"
-                    Accessible.name: root.t("close")
-                    quiet: true
-                    implicitWidth: 30
-                    onClicked: root.close()
-                }
-            }
-            Row {
-                spacing: 4
-                Repeater {
-                    model: ["find", "library", "addons"]
-                    Column {
-                        required property string modelData
-                        spacing: 0
-                        VaultUi.Action {
-                            id: tab
-                            text: root.t(modelData)
-                            quiet: true
-                            selected: root.page === modelData
-                            onClicked: root.go(modelData)
-                        }
-                        Rectangle { width: tab.width; height: 2; color: parent.modelData === root.page ? Commons.Color.accent : "transparent" }
-                    }
-                }
-            }
-            VaultUi.Rule {}
-            FindPage { vault: root; visible: root.page === "find"; Layout.fillWidth: true; Layout.fillHeight: true }
-            LibraryPage { vault: root; visible: root.page === "library"; Layout.fillWidth: true; Layout.fillHeight: true }
-            AddonsPage { vault: root; visible: root.page === "addons"; Layout.fillWidth: true; Layout.fillHeight: true }
-            RowLayout {
-                Layout.fillWidth: true
-                visible: !!(root.activity || root.feedback || root.statusError)
-                TextEdit {
-                    Layout.fillWidth: true
-                    Layout.maximumHeight: 78
-                    color: Commons.Color.popups.text
-                    font.family: "Inter"
-                    font.pixelSize: 12
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: TextEdit.Wrap
-                    textFormat: TextEdit.PlainText
-                    clip: true
-                    text: root.activity || root.feedback || root.statusError
-                }
-                VaultUi.Action {
-                    visible: !root.working
-                    text: root.feedback ? root.t("dismiss") : root.t("retry")
-                    quiet: true
-                    onClicked: { if (root.feedback) root.feedback = ""; else root.refresh() }
-                }
-            }
-        }
+        id:panel
+        anchorItem:icon;bar:root.bar;owner:root;open:root.opened
+        contentWidth: Math.min(root.compactPanel ? 410 : 1320, (screen ? screen.width : 1140)-24)
+        contentHeight: Math.min(root.compactPanel ? 340 : 835, (screen ? screen.height : 850)-root.barSize-34)
+        padding:2
+        Dashboard {anchors.fill:parent;vault:root}
     }
 }

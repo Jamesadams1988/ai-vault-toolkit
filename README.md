@@ -2,16 +2,20 @@
 
 Find an AI model that fits your computer, download it, and use it locally. The Vault includes an Omarchy desktop panel and a Linux command-line tool.
 
-![AI Vault’s Find page showing model choices and how they fit](docs/preview.png)
+![AI Vault Capacity panel with three running instances, a banded GPU memory cylinder and a saved workspace](docs/preview.png)
 
-*The Omarchy panel displaying catalog results with example free memory and model availability.*
+*The native Omarchy panel with a sample workspace. The installed panel reads its models, budgets and telemetry from your controller.* [See the Live panel during a two-model CUDA run](docs/live-preview.png).
 
 ## Use the panel
 
-1. Open **Find**. Choose the built-in catalog or **Hugging Face**. Type a model name to see files likely to fit the memory and storage you have free.
-2. Choose **Download**. To see bigger text models, turn on **Include larger models**. These can use system memory or, for supported Strata models, stream part of the model from storage.
-3. Open **My models**. Pick an available engine and choose **Auto optimize**. The Vault tries local settings, runs a small task, and saves the fastest settings that worked. Choose **Start** to use them.
-4. For text models, choose **Set up** beside a chat app. The Vault prepares it for your selected model and engine. Under **Add-ons**, you can find a compatible LoRA, attach it, and optimize again.
+- **Capacity** shows the selected device, budgets of running instances, protected headroom and room for another load. Drag a downloaded model onto the cylinder or select it from the list. Review the before-and-after preview, then choose **Load model**. If the budget is unknown, open its configuration to measure it. If space is short, review instances to unload or select a smaller measured profile. Click an occupied band to inspect that instance. Save a named workspace to restore its models and profiles together.
+- **Live** charts measured memory and engine-reported throughput, with request counts and a recent event timeline. Unsupported readings are labeled. Each model keeps its color across the dashboard.
+- **Find** searches the Vault catalog or Hugging Face for files that fit local memory and storage. **Include larger models** includes eligible RAM and Strata placements. Choose **Download** to fetch the selected files.
+- **My models** shows downloads, running instances, installed engines, and measured configurations. **Auto optimize** tests settings on this computer and saves successful results. Review the winning recipe, set up an available chat app, or preview a new load.
+- **Add-ons** finds compatible LoRAs for a downloaded base model. Attach an adapter and remeasure the combined configuration before loading.
+- **Settings** changes the theme, model colors, glow, motion, density and capacity labels. Choose a cylinder or stacked bar, or reorder and hide widgets on Live. **Compact** switches to a small desktop-bar panel with available memory and instance shortcuts.
+
+Disk sizes use decimal units. Runtime budgets, measured memory and protected headroom use binary units. The device view follows the selected GPU, system RAM or shared memory pool. The chart retains up to five minutes of samples in the current panel session.
 
 The finder estimates what will fit. Auto optimize measures a short workload on your computer. Longer conversations, several users, and larger images can need more memory. [How fitting and optimization work](vault/README.md)
 
@@ -57,4 +61,4 @@ omarchy plugin enable local.ai-vault
 omarchy bar set local.ai-vault controller "$PWD/vault/ai-vault"
 ```
 
-Open **AI Vault** on the bar and select **Find**.
+Open **AV** on the bar. **Capacity** is the starting view. Open **Find** for your first download.

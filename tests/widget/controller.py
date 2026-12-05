@@ -20,8 +20,25 @@ engine = dict(id="llama", name="llama.cpp", available=not state.get("missing_eng
 client = dict(id="terminal", name="Terminal chat", available=True, engine_ids=["llama"],
               configured_engines=["llama"] if state.get("configured") else [])
 instance = dict(id="fixture-service", model="sample", harness="llama", active=True, ready=True)
-if command == "status":
-    result = dict(models=[model], instances=[instance] if state.get("running") else [])
+if command in ("dashboard", "status"):
+    loaded = bool(state.get("running"))
+    budget = 4096 if loaded else 0
+    model.update(budget_mib=4096, engine="llama", total_bytes=model["bytes"])
+    instance.update(usage={"decode_tps": 27.5, "active_requests": 1}, observed_mib=3072)
+    cap = dict(pool="gpu", total_mib=12288, available_mib=8192-budget, reserve_mib=4096,
+               used_mib=3072 if loaded else 0, budget_mib=budget, external_mib=0,
+               bands=[dict(model="sample",instance=instance["id"],mib=budget)] if loaded else [])
+    result = dict(models=[model], instances=[instance] if loaded else [], capacity=cap,
+                  hardware={"device_name":"Test GPU","utilization":35},
+                  workspaces=state.get("workspaces",[]))
+elif command == "preview":
+    mode = state.get("fit", "fits")
+    result = dict(state=mode, model="sample", engine="llama", pool="gpu", limiting_pool="gpu",
+                  required_mib=None if mode=="unknown" else (12288 if mode=="conflict" else 4096),
+                  available_mib=8192, remaining_mib=4096 if mode=="fits" else 0,
+                  shortfall_mib=4096 if mode=="conflict" else 0,
+                  reason="Measure this profile." if mode=="unknown" else "")
+
 elif command == "find":
     query = args[args.index("--") + 1] if "--" in args else ""
     if query == "slow":
@@ -52,12 +69,20 @@ else:
     elif command == "use-adapter":
         assert args in (["sample", "adapter"], ["sample", "--none"])
         state["attached"] = args[1] == "adapter"
-    elif command in ("optimize", "run"):
+    elif command in ("optimize", "run", "load"):
         assert args == ["sample", "--engine", "llama"]
         state["optimized" if command == "optimize" else "running"] = True
     elif command in ("configure", "open-client"):
         assert args == ["sample", "--engine", "llama", "--client", "terminal"]
         state["configured"] = True
+    elif command == "workspace":
+        action, name = (part for part in args if part != "--")
+        if action == "save":
+            state["workspaces"] = [{"name":name, "instances":[instance]}]
+        elif action == "restore":
+            state["running"] = True
+        elif action == "delete":
+            state["workspaces"] = []
     elif command == "stop":
         assert args == ["--instance", "fixture-service"]
         state["running"] = False
