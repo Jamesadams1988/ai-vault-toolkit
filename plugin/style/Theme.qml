@@ -7,7 +7,7 @@ QtObject {
     readonly property var defaults: ({
             theme: "dark",
             accent: "amber",
-            display: "cylinder",
+            display: "pillar",
             colors: {
                 "qwen35-9b": 0,
                 "qwen35-4b": 1,
@@ -25,7 +25,9 @@ QtObject {
     }
     readonly property var prefs: {
         try {
-            return Object.assign({}, defaults, JSON.parse(storage.preferences));
+            const saved = Object.assign({}, defaults, JSON.parse(storage.preferences));
+            if (saved.display === "cylinder") saved.display = "pillar";
+            return saved;
         } catch (e) {
             return Object.assign({}, defaults);
         }

@@ -11,6 +11,16 @@ from atomic_files import write_json
 from asset_transfer import remaining_bytes
 from profiles import validate
 
+
+def asset_path(name):
+    from storage import file_path
+    return file_path(name)
+
+
+def download_root(write=False):
+    from storage import download_dir, write_destination
+    return write_destination() if write else download_dir()
+
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "data"
 _default_root = (
@@ -34,19 +44,26 @@ def hub_manifest():
     return read(path) if path.is_file() else dict(models={}, assets={}, adapters={}, selected={})
 
 
+def imported_models():
+    from storage import config
+    return list(hub_manifest()["models"].values()) + [r["model"] for r in config().get("enabled", {}).values()]
+
+
 def catalog():
-    return read(DATA / "catalog.json")["models"] + list(hub_manifest()["models"].values())
+    return read(DATA / "catalog.json")["models"] + imported_models()
 
 
 def assets():
-    return {**read(DATA / "assets.json"), **hub_manifest()["assets"]}
+    from storage import config
+    local = {r["model"]["model"]: r["asset"] for r in config().get("enabled", {}).values()}
+    return {**read(DATA / "assets.json"), **hub_manifest()["assets"], **local}
 
 
 def missing_bytes(name, asset):
     if verified(name, asset):
         return 0
     try:
-        return remaining_bytes(ROOT, name, asset)
+        return remaining_bytes(download_root(), name, asset)
     except OSError:
         # Discovery can still report a conservative size when a path is inaccessible.
         return asset["size"]
@@ -62,7 +79,7 @@ def model_by_id(identity):
 def presets():
     imported = [
         dict(id=m["id"] + "-default", model=m["id"], context=m["context"], sessions=1)
-        for m in hub_manifest()["models"].values()
+        for m in imported_models()
     ]
     return read(DATA / "presets.json")["profiles"] + imported
 
@@ -70,6 +87,8 @@ def presets():
 def registry():
     local = ROOT / "manifests/profiles.json"
     budgets = {p["id"]: p for p in read(local)["profiles"]} if local.exists() else {}
+    from storage import imported_profiles
+    imported = imported_profiles()
     rows = []
     for template in presets():
         profile = dict(template, name=template["id"], evidence="template")
@@ -81,6 +100,12 @@ def registry():
             if "host_required_bytes" in values:
                 profile["host_required_bytes"] = values["host_required_bytes"]
             profile = validate(dict(profile, evidence="local-budget"))
+        archived = imported.get(template["id"])
+        if archived and ("gpu_required_mib" not in profile or archived["gpu_required_mib"] == profile["gpu_required_mib"]):
+            measured = dict(archived)
+            if "host_required_bytes" in profile:
+                measured["host_required_bytes"] = profile["host_required_bytes"]
+            profile = validate(dict(profile, **measured, evidence="local-budget"))
         rows.append(profile)
     return rows
 
@@ -161,13 +186,21 @@ def record_asset(name, asset):
     return record
 
 
-def verified(name, asset):
+def locally_verified(name, asset):
     try:
         record = read(receipt_path(name))
         return record["sha256"] == asset["sha256"] and record["file"] == fingerprint(
-            (ROOT / name).stat()
+            asset_path(name).stat()
         )
     except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def verified(name, asset):
+    from storage import archive_verified
+    try:
+        return locally_verified(name, asset) or archive_verified(name, asset, asset_path(name))
+    except (OSError, RuntimeError):
         return False
 
 
@@ -175,9 +208,9 @@ def verify(model):
     entries = assets()
     for name in model_by_id(model)["required"]:
         asset = entries[name]
-        if verified(name, asset):
+        if locally_verified(name, asset):
             continue
-        path = ROOT / name
+        path = asset_path(name)
         if not path.is_file() or path.stat().st_size != asset["size"]:
             raise ValueError("Missing or incomplete asset: " + name)
         with path.open("rb") as handle:

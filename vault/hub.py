@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import io
 import os
 from pathlib import Path
 import re
@@ -92,13 +93,15 @@ def _base_model(info, relation):
 
 def _sources(model, online=False):
     definition = library.model_by_id(model)
-    if definition.get("kind") != "text" or "llama" not in definition["harnesses"]:
+    if definition.get("kind") != "text" or "llama" not in definition.get("harnesses", ()):
         return set()
     if definition.get("source_repo"):
         return {v for v in (definition["source_repo"], definition.get("base_model")) if v}
     # Packaged GGUFs carry the publishing repository and immutable revision.
     # Resolve their quantization ancestry once so adapter launches work offline.
-    asset = library.assets()[definition["model"]]
+    asset = library.assets().get(definition.get("model"))
+    if not asset or not asset.get("repo") or not asset.get("revision"):
+        return set()
     repo = asset["repo"]
     key = repo + "@" + asset["revision"]
     known = library.hub_manifest().get("packaged_bases", {})
@@ -238,9 +241,32 @@ def _local_path(kind, asset):
 
 
 def _check_space(files):
-    directory = next(path for path in (library.ROOT, *library.ROOT.parents) if path.is_dir())
+    root = library.download_root(write=True)
+    directory = next(path for path in (root, *root.parents) if path.is_dir())
     if sum(library.missing_bytes(n, a) for n, a in files.items()) > shutil.disk_usage(directory).free:
         raise ValueError("Insufficient storage for the remaining bundle files")
+
+
+def _lora_header(asset):
+    """Read only the pinned metadata prefix. Adapter relationship tags also occur on merged checkpoints."""
+    url = validate(asset)
+    limit = 32768
+    try:
+        req = Request(url, headers={"Range": f"bytes=0-{limit - 1}", 'Accept-Encoding': 'identity'})
+        with public_open(req) as reply:
+            data = reply.read(limit)
+        fields = _gguf_fields(io.BytesIO(data), len(data), header_only=True)
+        return fields.get("general.type") == "adapter" and fields.get("adapter.type") == "lora"
+    except (OSError, ValueError, struct.error):
+        return False
+
+
+def _repo_card(info):
+    card = info.get("cardData") or {}
+    languages = card.get("language", [])
+    return dict(task=info.get("pipeline_tag"), license=card.get("license") if isinstance(card.get("license"), str) else None,
+                languages=[languages] if isinstance(languages, str) else languages,
+                downloads=info.get("downloads"), likes=info.get("likes"))
 
 
 def _rows(info, kind, sources, *, filename=None):
@@ -294,13 +320,15 @@ def _rows(info, kind, sources, *, filename=None):
             bundle.extend(sidecars)
         file_base = adapter_base
         parsed = None
-        if fmt == "safetensors" and not file_base:
+        peft_lora = False
+        if fmt == "safetensors":
             config_sibling = siblings.get(str(Path(name).with_name("adapter_config.json")))
             if config_sibling:
                 try:
                     parsed = _config(info, config_sibling)
                     declared = parsed[1].get("base_model_name_or_path")
                     if isinstance(declared, str) and REPO.fullmatch(declared):
+                        peft_lora = parsed[1].get("peft_type") == "LORA" and (not file_base or declared.casefold() == file_base.casefold())
                         file_base = declared
                 except ValueError:
                     pass
@@ -312,6 +340,10 @@ def _rows(info, kind, sources, *, filename=None):
                 reason = "Select the local base model to check compatibility."
             elif file_base.casefold() not in {s.casefold() for s in sources}:
                 reason = "The declared adapter base does not match this local model."
+            elif fmt == "gguf" and not _lora_header(asset):
+                reason = "The pinned GGUF header does not confirm a LoRA adapter."
+            elif fmt == "safetensors" and not peft_lora:
+                reason = "The pinned PEFT configuration must identify a LoRA for this base. Choose a verified GGUF export."
             elif fmt == "safetensors":
                 try:
                     bundle.extend(_peft_plan(info, siblings, name, file_base, parsed))
@@ -327,6 +359,8 @@ def _rows(info, kind, sources, *, filename=None):
                 kind=kind,
                 format=fmt,
                 base_model=file_base if kind == "adapter" else source,
+                matches_base=bool(file_base and sources and file_base.casefold() in {s.casefold() for s in sources}),
+                verified_peft_lora=peft_lora,
                 compatible=not reason,
                 downloadable=not reason,
                 reason=reason,
@@ -336,12 +370,13 @@ def _rows(info, kind, sources, *, filename=None):
                 architecture=gguf.get("architecture"),
                 context_length=gguf.get("context_length"),
                 parameters=gguf.get("total"),
+                **_repo_card(info),
             )
         )
     return rows
 
 
-def search(query, kind, base=None, limit=8):
+def search(query, kind, base=None, limit=8, *, filters=None, remote_base=None, browse_cards=False):
     """Return file choices with immutable revisions and full bundle byte counts."""
     _kind(kind)
     if type(limit) is not int or not 1 <= limit <= 32:
@@ -350,12 +385,42 @@ def search(query, kind, base=None, limit=8):
     if len(query) > 192:
         raise ValueError("Hub search query is too long")
     sources = _sources(base, online=True) if kind == "adapter" and base else None
-    if REPO.fullmatch(query):
-        return _rows(_detail(query), kind, sources)
-    filters = ["gguf"] if kind == "model" else ["lora", "gguf"]
+    if remote_base:
+        info = _detail(*remote_base)
+        sources = {info["id"], _base_model(info, "quantized") or info["id"]}
+    if kind == "adapter" and (base or remote_base) and not sources:
+        return []
+    filters = filters or {}
+    task = filters.get("task")
+    library_filter = filters.get("library")
+    language = filters.get("language")
+    license_tag = filters.get("license")
+    author = filters.get("author")
+    sort = filters.get("sort", "downloads")
+    if sort not in ("downloads", "likes", "lastModified", "trendingScore"):
+        raise ValueError("Unknown Hub sort order")
+    for tag in (task, library_filter, language, license_tag, author):
+        if tag and not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", tag):
+            raise ValueError("Invalid Hub filter")
+    def rows_for(info):
+        rows = _rows(info, kind, sources)
+        if not rows and browse_cards and kind == "model":
+            return [dict(repo=info["id"], revision=info["sha"], filename="", format=info.get("library_name") or "repository",
+                         name=info["id"], size=None, downloadable=False, base_model=_base_model(info, "quantized") or info["id"],
+                         reason="No supported local weight file was found at this revision.", **_repo_card(info))]
+        return rows
+    if REPO.fullmatch(query) and not any((task, library_filter, language, license_tag, author)):
+        return rows_for(_detail(query))
+    default_filters = [] if browse_cards or library_filter else ["gguf"]
+    if kind == "adapter":
+        default_filters = ["lora"]
+    filter_tags = [t for t in [task, library_filter, language, "license:" + license_tag if license_tag else ""] if t]
 
     def repositories(filters, term=query, count=limit):
-        params = [("search", term), ("limit", count), ("sort", "downloads"), ("full", "true")]
+        params = [("search", term), ("limit", count), ("sort", sort), ("direction", "-1"), ("full", "true")]
+        if author:
+            params.append(("author", author))
+        filters = list(dict.fromkeys(filters + filter_tags))
         listing = json.loads(
             _get(HOST + "/api/models?" + urlencode(params + [("filter", f) for f in filters]))
         )
@@ -373,24 +438,21 @@ def search(query, kind, base=None, limit=8):
                 repos.extend(
                     repositories(["base_model:adapter:" + source] + (["gguf"] if tagged else []))
                 )
-        repos += repositories(filters)
+
     else:
-        repos = repositories(filters)
-        if kind == "model" and re.search(r"\b(?:strata|qwen4)\b", query, re.I):
+        repos = repositories(default_filters)
+        if kind == "model" and not filter_tags and not author and re.search(r"\b(?:strata|qwen4)\b", query, re.I):
             info = _detail(STRATA)
             repos.insert(0, (info["id"], info["sha"]))
-        if kind == "model" and not query:
-            # Include smaller instruction models alongside popular, often much larger releases.
-            small = [
-                repo
-                for term in ("SmolLM2-360M-Instruct-GGUF", "Qwen3-0.6B-GGUF")
-                for repo in repositories(["gguf"], term=term, count=1)
-            ]
-            repos = small + repos
     repos = list(dict.fromkeys(repos))[:limit]
 
     def choices(item):
-        return _rows(_detail(*item), kind, sources)
+        try:
+            return rows_for(_detail(*item))
+        except ValueError as error:
+            if str(error).endswith(("HTTP 403", "HTTP 404")) or "public, ungated" in str(error):
+                return []
+            raise
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         return [row for group in pool.map(choices, repos) for row in group]
@@ -411,77 +473,114 @@ def describe(repo, filename, kind, base=None, *, revision):
 def gguf_metadata(path):
     """Read scalar GGUF v2/v3 metadata, skipping tokenizer arrays and all tensor data."""
     with Path(path).open("rb") as fp:
-        length = os.fstat(fp.fileno()).st_size
+        return _gguf_fields(fp, os.fstat(fp.fileno()).st_size)
 
-        def read(size):
-            data = fp.read(size)
-            if len(data) != size:
-                raise ValueError("Truncated GGUF metadata")
-            return data
 
-        def integer(size):
-            return int.from_bytes(read(size), "little")
+def _gguf_fields(fp, length, header_only=False, local_import=False):
+    def read(size):
+        data = fp.read(size)
+        if len(data) != size:
+            raise ValueError("Truncated GGUF metadata")
+        return data
 
-        def skip(size):
-            if size > length - fp.tell():
-                raise ValueError("Truncated GGUF metadata")
-            fp.seek(size, 1)
+    def integer(size):
+        return int.from_bytes(read(size), "little")
 
-        def string(limit):
-            size = integer(8)
-            if size > limit:
-                skip(size)
-                return None
-            return read(size).decode("utf-8", errors="replace")
+    def skip(size):
+        if size > length - fp.tell():
+            raise ValueError("Truncated GGUF metadata")
+        fp.seek(size, 1)
 
-        if read(4) != b"GGUF" or integer(4) not in (2, 3):
-            raise ValueError("Expected GGUF v2/v3 weights")
-        tensors, count = integer(8), integer(8)
-        if not tensors or count > 65536:
-            raise ValueError("Invalid GGUF tensor or metadata count")
-        scalars = {
-            0: "B",
-            1: "b",
-            2: "H",
-            3: "h",
-            4: "I",
-            5: "i",
-            6: "f",
-            7: "?",
-            10: "Q",
-            11: "q",
-            12: "d",
-        }
-        metadata = {}
-        for _ in range(count):
-            key, typ = string(1024), integer(4)
-            if typ == 9:
-                item, n = integer(4), integer(8)
-                if item in scalars:
-                    skip(n * struct.calcsize("<" + scalars[item]))
-                elif item == 8 and n <= 2_000_000:
-                    for _ in range(n):
-                        skip(integer(8))
-                else:
-                    raise ValueError("Unsupported GGUF metadata array")
-            elif typ == 8:
-                value = string(1024)
-                if key and value is not None:
-                    metadata[key] = value
-            elif typ in scalars:
-                fmt = "<" + scalars[typ]
-                value = struct.unpack(fmt, read(struct.calcsize(fmt)))[0]
-                if key:
-                    metadata[key] = value
+    def string(limit):
+        size = integer(8)
+        if size > limit:
+            skip(size)
+            return None
+        return read(size).decode("utf-8", errors="replace")
+
+    if read(4) != b"GGUF" or integer(4) not in (2, 3):
+        raise ValueError("Expected GGUF v2/v3 weights")
+    tensors, count = integer(8), integer(8)
+    if not tensors or count > 65536:
+        raise ValueError("Invalid GGUF tensor or metadata count")
+    scalars = {
+        0: "B",
+        1: "b",
+        2: "H",
+        3: "h",
+        4: "I",
+        5: "i",
+        6: "f",
+        7: "?",
+        10: "Q",
+        11: "q",
+        12: "d",
+    }
+    metadata = {}
+    for _ in range(count):
+        key, typ = string(1024), integer(4)
+        if typ == 9:
+            item, n = integer(4), integer(8)
+            if local_import and key == "tokenizer.ggml.tokens":
+                metadata["has_tokenizer"] = item == 8 and 2 <= n <= 2_000_000
+            if item in scalars:
+                skip(n * struct.calcsize("<" + scalars[item]))
+            elif item == 8 and n <= 2_000_000:
+                for _ in range(n):
+                    skip(integer(8))
             else:
-                raise ValueError("Unsupported GGUF metadata type")
-        return metadata
+                raise ValueError("Unsupported GGUF metadata array")
+        elif typ == 8:
+            if local_import and key == "tokenizer.chat_template":
+                metadata["has_chat_template"] = bool(string(1024 * 1024))
+                continue
+            value = string(1024)
+            if key and value is not None:
+                metadata[key] = value
+        elif typ in scalars:
+            fmt = "<" + scalars[typ]
+            value = struct.unpack(fmt, read(struct.calcsize(fmt)))[0]
+            if key:
+                metadata[key] = value
+        else:
+            raise ValueError("Unsupported GGUF metadata type")
+        if header_only and (metadata.get("general.type") == "model" or
+                            "general.type" in metadata and "adapter.type" in metadata):
+            break
+    if local_import:
+        if tensors > 1_000_000:
+            raise ValueError("Invalid tensor count")
+        minimum_end = 0
+        alignment = metadata.get("general.alignment", 32)
+        if type(alignment) is not int or not 1 <= alignment <= 4096 or alignment & (alignment - 1):
+            raise ValueError("Invalid GGUF alignment")
+        for _ in range(tensors):
+            if not string(1024):
+                raise ValueError("Invalid tensor name")
+            dimensions = integer(4)
+            if not 1 <= dimensions <= 4:
+                raise ValueError("Invalid tensor shape")
+            elements = 1
+            for _ in range(dimensions):
+                width = integer(8)
+                if not 1 <= width <= 2**32:
+                    raise ValueError("Invalid tensor size")
+                elements *= width
+            integer(4)  # ggml storage type, validated by the inference engine
+            offset = integer(8)
+            if offset % alignment:
+                raise ValueError("Invalid tensor offset")
+            minimum_end = max(minimum_end, offset + (elements + 7) // 8)
+        payload = (fp.tell() + alignment - 1) // alignment * alignment
+        if payload + minimum_end > length:
+            raise ValueError("The GGUF tensor payload is incomplete")
+    return metadata
 
 
 def _receive(name, asset):
     if not library.verified(name, asset):
         process_asset(
-            library.ROOT, name, asset, True, opener=public_open, record=library.record_asset(name, asset)
+            library.download_root(write=True), name, asset, True, opener=public_open, record=library.record_asset(name, asset)
         )
     if not library.verified(name, asset):
         raise ValueError("Provide and verify the pinned asset locally: " + name)
@@ -514,7 +613,7 @@ def download(repo, filename, kind, base=None, *, revision):
         _receive(name, asset)
     metadata = {}
     if row["format"] == "gguf":
-        metadata = gguf_metadata(library.ROOT / path)
+        metadata = gguf_metadata(library.asset_path(path))
         category = metadata.get("general.type", "model")
         if kind == "adapter" and (category != "adapter" or metadata.get("adapter.type") != "lora"):
             raise ValueError("Selected GGUF is not a LoRA adapter")
@@ -536,13 +635,13 @@ def download(repo, filename, kind, base=None, *, revision):
         saved = library.hub_manifest()["adapters"].get(identity)
         if saved and library.verified(saved["path"], saved):
             return dict(saved, model=base, message="Verified the existing LoRA conversion")
-        weights, adapter_config, base_config = (library.ROOT / n for n in files)
-        if row["size"] * 2 + 1024**2 > shutil.disk_usage(library.ROOT).free:
+        weights, adapter_config, base_config = (library.asset_path(n) for n in files)
+        if row["size"] * 2 + 1024**2 > shutil.disk_usage(library.download_root(write=True)).free:
             raise ValueError("Insufficient space for the converted LoRA weights")
         derived_path, digest = peft_conversion.convert(
             weights, adapter_config, base_config, gguf_metadata
         )
-        _check_architecture(base, gguf_metadata(library.ROOT / derived_path).get("general.architecture"))
+        _check_architecture(base, gguf_metadata(library.asset_path(derived_path)).get("general.architecture"))
         files[derived_path] = digest
         result.update(
             path=derived_path,

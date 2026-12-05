@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 from atomic_files import replacement_path, write_json
-from library import ROOT, STATE
+from library import STATE
+from storage import bundle_directory
 
 PACK = re.compile(r"Qwen4-35B-A3B-(Compact|Balanced|Ultra)\.strata$", re.I)
 GIB = 1024**3
@@ -127,7 +128,7 @@ def serve_command(model, profile, port):
         raise ValueError(
             "Install Strata Terminal and its Qwen4 engine, or configure AI_VAULT_STRATA_DIR and AI_VAULT_STRATA_ENGINE."
         )
-    weights = ROOT / model["model"]
+    weights = bundle_directory(model) / Path(model["model"]).name
     ple = weights.with_name("Qwen4-35B-A3B-PLE-Q4.gguf")
     raw = weights.parent / "tokenizer"
     if not ple.is_file() or not (raw / "tokenizer.json").is_file():

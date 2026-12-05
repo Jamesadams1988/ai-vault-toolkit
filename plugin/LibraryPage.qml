@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls.Basic as Controls
 import "style"
 import "ModelFormat.js" as Format
 
@@ -17,6 +18,14 @@ ColumnLayout {
         const matches = (m.name + " " + m.id).toLowerCase().includes(query.toLowerCase().trim());
         return matches && (filter !== "Running" || instancesFor(m.id).length > 0) && (filter !== "Needs fit check" || (!instancesFor(m.id).length && fitState(m) === "unknown"));
     })
+    property var rowIds: []
+    function syncRows() {
+        const ids = filtered.map(m => m.id)
+        if (ids.length !== rowIds.length || ids.some((id, i) => id !== rowIds[i]))
+            rowIds = ids
+    }
+    onFilteredChanged: syncRows()
+    Component.onCompleted: syncRows()
     readonly property var current: filtered.find(m => m.id === focusId) || filtered[0] || {}
     readonly property var active: instancesFor(current.id)
     readonly property var instance: active.find(i => i.id === focusInstance) || active[0] || {}
@@ -44,6 +53,14 @@ ColumnLayout {
         focusId = m.id;
         focusInstance = "";
     }
+    function inspect(m) {
+        select(m)
+        if (!wide) Qt.callLater(() => {
+            const view = scroll.contentItem
+            const top = modelInspector.mapToItem(libraryBody, 0, 0).y
+            view.contentY = view.originY + Math.max(0, Math.min(top - 4, view.contentHeight - view.height))
+        })
+    }
     function openInstance(inst) {
         vault.act(["open", inst.harness, "--instance", inst.id], vault.t("opening"));
     }
@@ -63,70 +80,14 @@ ColumnLayout {
         id: scroll
         visible: !page.detail
         ColumnLayout {
+            id: libraryBody
             width: scroll.availableWidth
             spacing: 10
-            GridLayout {
-                columns: page.wide ? 5 : 2
-                columnSpacing: 9
-                rowSpacing: 6
+            RowLayout {
                 Layout.fillWidth: true
-                ModelUi.Title {
-                    Layout.columnSpan: page.wide ? 1 : 2
-                    Layout.preferredWidth: page.wide ? 365 : -1
-                    title: "Your local model library."
-                    subtitle: "Manage downloads, running instances, and model settings."
-                }
-                LibraryMetric {
-                    value: vault.library.length + " models"
-                    label: "Downloaded"
-                    symbol: "capacity"
-                    tint: Theme.violet
-                }
-                LibraryMetric {
-                    value: vault.runningModels.length + " instances"
-                    label: "Loaded"
-                    symbol: "live"
-                    tint: Theme.cyan
-                }
-                LibraryMetric {
-                    value: vault.formatMemory(page.cap.available_mib)
-                    label: "Available"
-                    symbol: "memory"
-                    tint: Theme.cyan
-                }
-                VaultUi.Action {
-                    text: "Add model"
-                    primary: true
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 45
-                    onClicked: vault.go("find")
-                }
-            }
-            ModelUi.Panel {
-                padding: 9
-                GridLayout {
-                    anchors.fill: parent
-                    columns: page.width > 680 ? 2 : 1
-                    columnSpacing: 12
-                    rowSpacing: 4
-                    ColumnLayout {
-                        spacing: 2
-                        VaultUi.Section {
-                            text: vault.poolTitle() + " capacity  ·  " + vault.formatMemory(page.cap.total_mib)
-                            font.pixelSize: 15
-                        }
-                        VaultUi.Hint {
-                            text: "Model budgets   " + vault.formatMemory(page.cap.budget_mib) + "     |     Reserve   " + vault.formatMemory(page.cap.reserve_mib)
-                        }
-                    }
-                    CapacityGauge {
-                        vault: page.vault
-                        compact: true
-                        richBar: true
-                        showLegend: false
-                        Layout.fillWidth: true
-                    }
-                }
+                VaultUi.Section { text: "My models"; font.pixelSize: 19; Layout.fillWidth: true }
+                VaultUi.Hint { text: page.filtered.length + (page.filtered.length === 1 ? " model" : " models") }
+                VaultUi.Action { text: "Add model"; primary: true; onClicked: vault.go("find") }
             }
             GridLayout {
                 columns: page.wide ? 2 : 1
@@ -167,146 +128,77 @@ ColumnLayout {
                                     }
                                 }
                             }
-                            RowLayout {
-                                visible: table.width >= 580
-                                Layout.fillWidth: true
-                                Layout.leftMargin: 12
-                                Layout.rightMargin: 12
-                                VaultUi.Hint {
-                                    text: "Model"
-                                    Layout.fillWidth: true
-                                }
-                                VaultUi.Hint {
-                                    text: "Disk size"
-                                    Layout.preferredWidth: 57
-                                }
-                                VaultUi.Hint {
-                                    text: "Engine"
-                                    Layout.preferredWidth: 68
-                                }
-                                VaultUi.Hint {
-                                    text: "State"
-                                    Layout.preferredWidth: 92
-                                }
-                                VaultUi.Hint {
-                                    text: "Actions"
-                                    Layout.preferredWidth: table.width >= 700 ? 142 : 82
-                                }
-                            }
                             VaultUi.Hint {
                                 visible: !page.filtered.length
                                 Layout.fillWidth: true
                                 text: vault.loadingStatus && !vault.library.length ? vault.t("reading") : !vault.library.length ? vault.t("emptyLibrary") : "No downloaded models match these filters."
                             }
-                            Repeater {
-                                model: page.filtered
-                                Item {
+                            ListView {
+                                id: localModels
+                                Layout.fillWidth: true
+                                implicitHeight: Math.min(contentHeight, page.wide ? Math.max(230, scroll.height - 160) : 250)
+                                clip: true
+                                spacing: 3
+                                boundsBehavior: Flickable.StopAtBounds
+                                Controls.ScrollBar.vertical: Controls.ScrollBar { policy: localModels.contentHeight > localModels.height ? Controls.ScrollBar.AsNeeded : Controls.ScrollBar.AlwaysOff }
+                                model: page.rowIds
+                                delegate: Item {
                                     id: row
-                                    required property var modelData
-                                    readonly property var current: page.instancesFor(modelData.id)
-                                    readonly property string fitState: page.fitState(modelData)
-                                    readonly property bool selected: page.current.id === modelData.id
-                                    readonly property color tint: vault.modelColor(modelData.id)
-                                    Layout.fillWidth: true
-                                    implicitHeight: Theme.compact ? 50 : 60
+                                    required property string modelData
+                                    readonly property var record: vault.library.find(m => m.id === modelData) || {}
+                                    readonly property var current: page.instancesFor(record.id)
+                                    readonly property string fitState: page.fitState(record)
+                                    readonly property bool selected: page.current.id === record.id
+                                    readonly property color tint: vault.modelColor(record.id)
+                                    width: localModels.width - (localModels.contentHeight > localModels.height ? 8 : 0)
+                                    implicitHeight: modelContents.implicitHeight + 12
+                                    activeFocusOnTab: true
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: "Model details for " + record.name
+                                    Accessible.onPressAction: openDetails()
+                                    Keys.onSpacePressed: openDetails()
+                                    Keys.onReturnPressed: openDetails()
+                                    function openDetails() {
+                                        page.select(record)
+                                        vault.manage(record.id)
+                                    }
                                     Surface {
                                         anchors.fill: parent
                                         tint: row.tint
-                                        neutral: !row.selected
-                                        emphasis: row.selected ? 0.94 : 0.35
-                                        radius: 7
+                                        neutral: !row.selected && !row.activeFocus
+                                        emphasis: row.selected || row.activeFocus ? .85 : .32
+                                        radius: 6
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: row.openDetails()
                                     }
                                     RowLayout {
-                                        anchors.fill: parent
-                                        anchors.margins: 7
-                                        spacing: 8
-                                        Item {
-                                            Layout.fillWidth: true
-                                            Layout.fillHeight: true
-                                            activeFocusOnTab: true
-                                            Accessible.role: Accessible.Button
-                                            Accessible.name: "Inspect " + row.modelData.name
-                                            Keys.onSpacePressed: page.select(row.modelData)
-                                            Keys.onReturnPressed: page.select(row.modelData)
-                                            Accessible.onPressAction: page.select(row.modelData)
-                                            TapHandler {
-                                                onTapped: page.select(row.modelData)
-                                            }
-                                            RowLayout {
-                                                anchors.fill: parent
-                                                spacing: 9
-                                                ModelUi.Badge {
-                                                    label: Format.badge(row.modelData.name, row.modelData.kind)
-                                                    tint: row.tint
-                                                    diameter: Theme.compact ? 32 : 39
-                                                }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true
-                                                    spacing: 2
-                                                    VaultUi.Section {
-                                                        Layout.fillWidth: true
-                                                        text: row.modelData.name
-                                                        maximumLineCount: 1
-                                                        elide: Text.ElideRight
-                                                        font.pixelSize: 15
-                                                    }
-                                                    VaultUi.Hint {
-                                                        Layout.fillWidth: true
-                                                        text: vault.kind(row.modelData.kind)
-                                                        maximumLineCount: 1
-                                                        elide: Text.ElideRight
-                                                    }
-                                                }
-                                            }
+                                        id: modelContents
+                                        anchors {left: parent.left; right: parent.right; top: parent.top; leftMargin: 7; rightMargin: 7; topMargin: 6}
+                                        spacing: 7
+                                        ModelUi.Badge {
+                                            label: Format.badge(row.record.name,row.record.kind)
+                                            tint: row.tint; diameter: 28
                                         }
-                                        VaultUi.Label {
-                                            visible: table.width >= 580
-                                            Layout.preferredWidth: 57
-                                            text: vault.size(row.modelData.bytes) || "Unknown"
-                                            font.pixelSize: 12
-                                        }
-                                        VaultUi.Label {
-                                            visible: table.width >= 580
-                                            Layout.preferredWidth: 68
-                                            text: page.engineName(row.current.length ? row.current[0].harness : row.modelData.engine)
-                                            maximumLineCount: 1
-                                            elide: Text.ElideRight
-                                            font.pixelSize: 12
-                                        }
-                                        Item {
-                                            visible: table.width >= 480
-                                            Layout.preferredWidth: 92
-                                            Layout.fillHeight: true
-                                            ModelUi.Chip {
-                                                anchors.left: parent.left
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                label: row.current.length ? "Running" : row.fitState === "fits" ? "Fits now" : row.fitState === "conflict" ? "Needs space" : "Fit check"
-                                                tint: row.current.length || row.fitState === "fits" ? Theme.cyan : row.fitState === "conflict" ? Theme.red : Theme.amber
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 1
+                                            VaultUi.Section {Layout.fillWidth: true; text: row.record.name; wrapMode: Text.Wrap; font.pixelSize: 14}
+                                            VaultUi.Hint {
+                                                Layout.fillWidth: true; font.pixelSize: 11; wrapMode: Text.Wrap
+                                                text: [vault.size(row.record.bytes) ? vault.size(row.record.bytes) + " on disk" : "",
+                                                    row.current.length ? "Running" : !row.record.ready ? row.record.library_state || "Unavailable" :
+                                                    row.fitState === "fits" ? "Ready to launch" : row.fitState === "conflict" ? "Needs space" : "Fit check needed",
+                                                    page.engineName(row.current.length ? row.current[0].harness : row.record.engine)].filter(Boolean).join("  ·  ")
                                             }
                                         }
                                         VaultUi.Action {
-                                            visible: table.width >= 700 && row.current.length > 0 && !!row.current[0].ready
-                                            text: vault.t("open")
-                                            primary: true
-                                            Layout.preferredWidth: 57
-                                            enabled: !vault.working && !!(row.current[0] || {}).harness
-                                            onClicked: {
-                                                page.select(row.modelData);
-                                                page.openInstance(row.current[0]);
-                                            }
-                                        }
-                                        Item {
-                                            visible: table.width >= 700 && (!row.current.length || !row.current[0].ready)
-                                            Layout.preferredWidth: 57
+                                            text: "Inspect"; glyph: "find"; implicitHeight: 26
+                                            onClicked: page.inspect(row.record)
                                         }
                                         VaultUi.Action {
-                                            text: vault.t("manage")
-                                            glyph: "settings"
-                                            Layout.preferredWidth: 92
-                                            onClicked: {
-                                                page.select(row.modelData);
-                                                vault.manage(row.modelData.id);
-                                            }
+                                            text: vault.t("manage"); glyph: "settings"; implicitHeight: 26
+                                            onClicked: row.openDetails()
                                         }
                                     }
                                 }
@@ -335,6 +227,7 @@ ColumnLayout {
                     }
                 }
                 ModelUi.Panel {
+                    id: modelInspector
                     visible: !!page.current.id
                     Layout.fillWidth: true
                     Layout.preferredWidth: page.wide ? 37 : 1
@@ -364,6 +257,11 @@ ColumnLayout {
                                     text: vault.kind(page.current.kind)
                                 }
                             }
+                        }
+                        VaultUi.Hint {
+                            visible: !!page.current.library_reason
+                            text: page.current.library_reason || ""
+                            Layout.fillWidth: true
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -404,13 +302,13 @@ ColumnLayout {
                             VaultUi.Action {
                                 visible: !!page.instance.ready && !!page.instance.harness
                                 primary: true
-                                text: "Open app"
+                                text: Format.openLabel(page.instance.harness); glyph: "external"
                                 enabled: !vault.working
                                 onClicked: page.openInstance(page.instance)
                             }
                             VaultUi.Action {
                                 text: vault.t("optimize")
-                                enabled: !!page.current.id && !vault.working
+                                enabled: !!page.current.ready && !vault.working
                                 onClicked: vault.act(["optimize", page.current.id, "--engine", page.current.engine || "auto"], vault.t("optimizing"))
                             }
                             VaultUi.Action {
@@ -426,6 +324,11 @@ ColumnLayout {
                         Flow {
                             Layout.fillWidth: true
                             spacing: 8
+                            VaultUi.Action {
+                                text: "View launch recipes"
+                                enabled: !!page.current.ready
+                                onClicked: vault.previewModel(page.current.id, page.current.engine || "auto")
+                            }
                             VaultUi.Action {
                                 text: "Files"
                                 quiet: true

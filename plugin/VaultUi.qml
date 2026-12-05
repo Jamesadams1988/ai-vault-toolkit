@@ -43,7 +43,7 @@ Item {
         property bool quiet: false
         property bool selected: false
         property color tint: Theme.accent
-        property string glyph: ({"Open app":"external","Auto optimize":"live","Load model":"download",
+        property string glyph: ({"Auto optimize":"live","Launch instance":"download",
                                  "Save workspace":"save","Manage":"settings","Search":"find","Download":"download",
                                  "Review changes":"capacity","Attach and optimize":"link","Model source":"external",
                                  "Inspect":"find","Unload":"stop"})[text] || ""

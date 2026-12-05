@@ -47,7 +47,7 @@ ColumnLayout {
                     text:stateCard.hostLimit ? "Needs "+vault.formatMemory(stateCard.deficit)+" more system RAM" :
                         "Projected budgets "+view.budgetTarget+"   ·   Limit "+view.limit}
             }
-            VaultUi.Action {text:"Close";quiet:true;onClicked:vault.clearPreview()}
+            VaultUi.Action {text:"←  Back to recipes";selected:true;onClicked:stateCard.showingConflict=false}
         }
     }
     GridLayout {

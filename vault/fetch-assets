@@ -12,7 +12,7 @@ from asset_transfer import PublicRedirects, process_asset
 
 
 def main():
-    from library import ROOT, assets, model_by_id, record_asset
+    from library import download_root, assets, model_by_id, record_asset, verified
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", help="Model ID from ai-vault catalog")
@@ -25,7 +25,10 @@ def main():
     failures = False
     for name in model["required"]:
         try:
-            state = process_asset(ROOT, name, files[name], args.download,
+            if verified(name, files[name]):
+                print(f"verified: {name}", flush=True)
+                continue
+            state = process_asset(download_root(write=args.download), name, files[name], args.download,
                                   record=record_asset(name, files[name]) if args.download else None)
             print(f"{state}: {name}", flush=True)
             if args.download and state == "provide locally":

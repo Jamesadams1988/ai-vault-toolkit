@@ -286,9 +286,13 @@ def extend_dashboard(status, device, left, cap):
         )
         if not model["ready"]:
             continue
-        candidates, _ = choices(model, device, model["profiles"])
+        candidates, engines = choices(model, device, model["profiles"])
+        measurements = {
+            (e["id"], e["recipe"]["profile"]["id"]): e["recipe"].get("measurement", {})
+            for e in engines if e.get("recipe") and e["recipe"].get("profile")
+        }
         model["load_profiles"] = [
-            dict(engine=e, profile=p, preview=projection(p, left, cap))
+            dict(engine=e, profile=p, preview=projection(p, left, cap), measurement=measurements.get((e, p["id"]), {}))
             for e, p in candidates
         ]
         if candidates:

@@ -7,7 +7,7 @@ Controls.Button {
     id: tile
     required property string kind
     required property bool chosen
-    property bool diagram: kind === "bar" || kind === "cylinder"
+    property bool diagram: kind === "bar" || kind === "pillar"
     text: kind === "bar" ? "Stacked bar" : kind[0].toUpperCase() + kind.slice(1)
     implicitHeight: diagram ? 68 : 96
     padding: 5
@@ -36,55 +36,17 @@ Controls.Button {
                 if (w < 3 || h < 3)
                     return;
                 const colors = ["#a149fb", "#12c7cb", "#ffb139"];
-                function cylinder(x, y, ww, hh) {
-                    c.save();
-                    c.translate(x, y);
-                    const rim = Math.max(1.5, ww * .07);
-                    const bands = [[.00, .25, colors[0]], [.25, .21, colors[1]], [.46, .14, colors[2]], [.60, .24, "#32404c"], [.84, .16, "#778492"]];
+                function pillar(x, y, ww, hh) {
+                    const bands = [[.00,.29,colors[0]],[.29,.22,colors[1]],[.51,.12,colors[2]],[.63,.22,"#26343f"],[.85,.15,"#768493"]];
                     for (const band of bands) {
-                        const yy = (1 - band[0] - band[1]) * hh;
-                        const grad = c.createLinearGradient(0, 0, ww, 0);
-                        grad.addColorStop(0, band[2]);
-                        grad.addColorStop(.18, Qt.darker(band[2], 1.65));
-                        grad.addColorStop(.68, Qt.darker(band[2], 1.33));
-                        grad.addColorStop(1, band[2]);
-                        c.fillStyle = grad;
-                        c.fillRect(0, yy, ww, hh * band[1] + .4);
-                        c.beginPath();
-                        c.ellipse(0, yy - rim, ww, rim * 2);
-                        c.fill();
-                        c.strokeStyle = Qt.lighter(band[2], 1.25);
-                        c.lineWidth = .7;
-                        c.stroke();
+                        c.fillStyle = band[2];
+                        c.fillRect(x, y + hh * (1 - band[0] - band[1]), ww, hh * band[1] - .5);
                     }
-                    c.beginPath();
-                    c.moveTo(0, 0);
-                    c.lineTo(0, hh);
-                    c.bezierCurveTo(4, hh + rim * 1.4, ww - 4, hh + rim * 1.4, ww, hh);
-                    c.lineTo(ww, 0);
-                    c.strokeStyle = "#9cabbc";
-                    c.lineWidth = .8;
-                    c.stroke();
-                    c.restore();
+                    c.strokeStyle = "#6c7c88";
+                    c.strokeRect(x,y,ww,hh);
                 }
                 if (tile.diagram) {
-                    if (tile.kind === "cylinder") {
-                        cylinder(w * .12, h * .12, Math.min(w * .24, 36), h * .74);
-                    } else {
-                        const xx = w * .05, yy = h * .23, ww = w * .90, hh = h * .34;
-                        let start = xx;
-                        for (const seg of [[.36, colors[0]], [.21, colors[1]], [.12, colors[2]], [.19, "#24303d"], [.12, "#778492"]]) {
-                            const grad = c.createLinearGradient(0, yy, 0, yy + hh);
-                            grad.addColorStop(0, Qt.lighter(seg[1], 1.25));
-                            grad.addColorStop(1, Qt.darker(seg[1], 1.5));
-                            c.fillStyle = grad;
-                            c.fillRect(start, yy, seg[0] * ww, hh);
-                            start += seg[0] * ww;
-                        }
-                        c.strokeStyle = "#647280";
-                        c.lineWidth = .8;
-                        c.strokeRect(xx, yy, ww, hh);
-                    }
+                    pillar(w * .15,h * .08,tile.kind === "bar" ? w * .065 : w * .20,h * .80);
                     return;
                 }
                 const sx = 2, sy = 2, ww = w - 4, hh = h - 4;
@@ -98,7 +60,7 @@ Controls.Button {
                     c.lineWidth = 1;
                     c.strokeRect(sx + 4, sy + hh * .21, ww * .30, hh * .7);
                     c.strokeRect(sx + ww * .38, sy + hh * .21, ww * .58, hh * .7);
-                    cylinder(sx + ww * .09, sy + hh * .32, ww * .17, hh * .46);
+                    pillar(sx + ww * .09, sy + hh * .32, ww * .17, hh * .46);
                     for (let i = 0; i < 2; i++) {
                         c.beginPath();
                         for (let j = 0; j <= 27; j++) {
@@ -135,10 +97,10 @@ Controls.Button {
             font.pixelSize: 12
             anchors {
                 left: parent.left
-                leftMargin: tile.kind === "cylinder" ? parent.width * .41 : 0
+                leftMargin: tile.diagram ? parent.width * .32 : 0
                 right: parent.right
                 bottom: parent.bottom
-                bottomMargin: tile.kind === "cylinder" ? parent.height * .33 : 0
+                bottomMargin: tile.diagram ? parent.height * .33 : 0
             }
             horizontalAlignment: Text.AlignHCenter
         }

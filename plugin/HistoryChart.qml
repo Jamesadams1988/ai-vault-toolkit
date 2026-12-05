@@ -14,13 +14,16 @@ Item {
     property var events: []
     property string emptyText: "Waiting for a measured sample"
     property bool memory: false
+    property int windowSeconds: 300
+    property double windowEnd: 0
+    property bool paused: false
     property bool stale: false
     readonly property bool sideLegend: width >= 560
     readonly property var traces: Data.build(samples, series, memory)
     readonly property var legend: traces.tracks.filter(t => t.line.field !== "total")
     readonly property var total: traces.tracks.find(t => t.line.field === "total")
     Layout.fillWidth: true
-    implicitHeight: (memory ? 170 : 119) + (sideLegend ? 0 : 45)
+    implicitHeight: (memory ? 248 : 120) + (sideLegend ? 0 : 45)
     function value(v) {
         if (memory) return Format.formatGigabytes(v);
         return typeof v === "number" ? Number(v.toFixed(1)) + " " + unit : "Unmeasured";
@@ -48,7 +51,7 @@ Item {
                     Layout.fillWidth: true
                 }
                 VaultUi.Hint {
-                    text: chart.stale ? "Last reading" : "Last 5 minutes"
+                    text: chart.paused ? "Paused · " + Qt.formatTime(new Date(chart.windowEnd), "hh:mm:ss") : chart.stale ? "Last reading" : chart.windowSeconds / 60 + " min"
                     font.pixelSize: 11
                 }
             }
@@ -57,7 +60,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 antialiasing: true
-                readonly property var paintKey: [chart.traces, chart.stale, chart.events, Theme.glow, Theme.light, Theme.line, width, height]
+                readonly property var paintKey: [chart.traces, chart.windowSeconds, chart.windowEnd, chart.paused, chart.stale, chart.events, Theme.glow, Theme.light, Theme.line, width, height]
                 onPaintKeyChanged: requestPaint()
                 onPaint: {
                     const c = getContext("2d");
@@ -69,8 +72,8 @@ Item {
                     c.fillStyle = paper;
                     c.fillRect(l, t, r - l, b - t);
                     const data = chart.traces, ticks = Data.scale(data.peak, chart.memory ? 7 : 4);
-                    const newest = chart.samples.length ? chart.samples[chart.samples.length - 1].time : Date.now();
-                    const age = chart.samples.length ? Math.max(5, Math.ceil((newest - chart.samples[0].time) / 1000)) : 300;
+                    const newest = chart.windowEnd || (chart.samples.length ? chart.samples[chart.samples.length - 1].time : Date.now());
+                    const age = chart.windowSeconds;
                     const start = newest - age * 1000;
                     const X = time => l + (time - start) / (age * 1000) * (r - l);
                     const Y = val => b - val / ticks.top * (b - t);
@@ -98,7 +101,7 @@ Item {
                         c.lineTo(x, b);
                         c.stroke();
                         const sec = Math.round(age * (1 - i / 5));
-                        const label = i === 5 ? (chart.stale ? "Last" : "Now") : "−" + (sec >= 60 ? Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0") : sec + "s");
+                        const label = i === 5 ? (chart.paused ? "Cursor" : chart.stale ? "Last" : "Now") : "−" + (sec >= 60 ? Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0") : sec + "s");
                         c.textAlign = i === 0 ? "left" : i === 5 ? "right" : "center";
                         c.fillStyle = Theme.muted;
                         c.fillText(label, x, b + 14);
@@ -202,7 +205,7 @@ Item {
                 Layout.fillWidth: true
                 contentWidth: availableWidth
                 clip: true
-                Layout.preferredHeight: Math.min(rows.implicitHeight, chart.sideLegend ? (chart.memory ? 83 : 76) : 29)
+                Layout.preferredHeight: Math.min(rows.implicitHeight, chart.sideLegend ? (chart.memory ? 168 : 82) : 29)
                 Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
                 Column {
                     id: rows
@@ -224,8 +227,7 @@ Item {
                             VaultUi.Hint {
                                 text: item.modelData.line.label
                                 Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                maximumLineCount: 1
+                                wrapMode: Text.WrapAnywhere
                                 font.pixelSize: 11
                                 color: Theme.text
                             }

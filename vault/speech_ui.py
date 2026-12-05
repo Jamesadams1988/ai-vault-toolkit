@@ -6,7 +6,7 @@ import os
 from chatterbox.tts_turbo import ChatterboxTurboTTS
 
 ROOT = Path(os.environ["AI_VAULT_ROOT"])
-weights = ROOT / "models/chatterbox-turbo"
+weights = Path(os.environ.get("AI_VAULT_SPEECH_WEIGHTS") or ROOT / "models/chatterbox-turbo")
 OUTPUT = Path(os.environ.get("AI_VAULT_OUTPUT", ROOT / "outputs"))
 OUTPUT.mkdir(parents=True, exist_ok=True)
 model = ChatterboxTurboTTS.from_local(

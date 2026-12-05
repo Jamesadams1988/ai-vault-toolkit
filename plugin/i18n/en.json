@@ -57,7 +57,7 @@
   "setupHint": "Auto optimize this engine to set up a launcher.",
   "setup": "Set up",
   "configuring": "Setting up launcher…",
-  "modelAddons": "Manage add-ons",
+  "modelAddons": "Browse LoRA adapters",
   "addonIntro": "Choose a base model to find and attach compatible LoRAs.",
   "noBase": "Download a base model first.",
   "cancel": "Cancel",

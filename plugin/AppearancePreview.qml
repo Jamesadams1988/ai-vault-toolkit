@@ -34,17 +34,12 @@ Item {
                     anchors.leftMargin: 12
                     anchors.rightMargin: 12
                     spacing: 18
-                    VaultUi.Label {
-                        text: "AV"
-                        font.bold: true
-                        color: Theme.amber
-                    }
                     VaultUi.Section {
-                        text: "AI VAULT"
+                        text: "AI Vault"
                         Layout.fillWidth: true
                     }
                     Repeater {
-                        model: [["capacity", "Capacity"], ["live", "Live"], ["find", "Find"], ["library", "My models"], ["addons", "Add-ons"], ["settings", "Settings"]]
+                        model: [["capacity", "Capacity"], ["library", "My models"], ["live", "Live"], ["find", "Find"], ["settings", "Settings"]]
                         Row {
                             required property var modelData
                             spacing: 6

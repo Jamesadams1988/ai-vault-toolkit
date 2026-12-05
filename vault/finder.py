@@ -207,6 +207,9 @@ def catalog_row(model, assets):
     if model.get("format") == "strata":
         row.update(model)
         row["bytes"] = total
+    asset = assets.get(model.get("model"), {})
+    if asset.get("repo") and asset.get("revision"):
+        row.update(repo=asset["repo"], revision=asset["revision"], file=asset.get("source"), base=model.get("base_model"))
     return row
 
 
@@ -266,14 +269,14 @@ def fit_row(row, hw, larger, local=None):
     )
 
 
-def search(query, source="catalog", larger=False):
+def search(query, source="catalog", larger=False, *, filters=None, fit=None, limit=8):
     from hub import search as hub_search
     from library import assets
 
     hw = snapshot()
     if source == "hub":
-        items = hub_search(query, "model")
-        rows = [hub_row(row) for row in items if row.get("downloadable", True)]
+        items = hub_search(query, "model", filters=filters, browse_cards=fit == "all", limit=limit)
+        rows = [hub_row(row) for row in items if fit == "all" or row.get("downloadable", True)]
         pins = assets()
         local = {}
         for model in library.catalog():
@@ -304,9 +307,13 @@ def search(query, source="catalog", larger=False):
     found = []
     budgets = local_budgets()
     for row in rows:
-        check = fit_row(row, hw, larger, budgets)
-        if check["fits"]:
-            if not row.get("downloadable", True):
+        check = fit_row(row, hw, larger or fit == "all", budgets)
+        if not row.get("downloadable", True) and row.get("source") == "hub":
+            check = verdict(False, "unsupported", "Inspection only", row["reason"])
+        if fit == "gpu" and check["placement"] not in ("gpu", "shared"):
+            continue
+        if check["fits"] or fit == "all":
+            if row.get("source") == "catalog" and not row.get("downloadable", True):
                 check["reason"] = "This model requires locally prepared files."
             found.append(dict(row, **check))
     return dict(

@@ -60,21 +60,21 @@ def runtime_version(engine, model):
             ]
         return [binary_stamp(cli), binary_stamp(exe)]
     if engine == "comfy":
-        from engines import comfy_dir
+        from engines import comfy_dir, comfy_python
 
         return [
             binary_stamp(comfy_dir() / "main.py"),
-            binary_stamp(binary("AI_VAULT_COMFY_PYTHON", "python3")),
+            binary_stamp(comfy_python()),
         ]
     if engine == "speech":
         from engines import speech_python
 
         return binary_stamp(speech_python())
     if engine == "llama-inkling":
-        from engines import inkling_weights
+        from engines import inkling_server, inkling_weights
 
         return [
-            binary_stamp(binary("AI_VAULT_NINFER_SERVER", "ninfer-serve")),
+            binary_stamp(inkling_server()),
             binary_stamp(inkling_weights()),
         ]
     if engine == "ollama":
@@ -308,6 +308,8 @@ def candidates(model, option, adapter, hw, context):
 
 
 def optimize(model, engine="auto", context=2048, timeout=120):
+    from optimization_jobs import progress
+
     if (
         type(context) is not int
         or not 32 <= context <= 262144
@@ -345,7 +347,9 @@ def optimize(model, engine="auto", context=2048, timeout=120):
                 trials.append(dict(engine=row["id"], status="failed", reason=str(err)))
                 continue
             passed = []
-            for config in configs:
+            for index, config in enumerate(configs, 1):
+                progress("Benchmark", f"{row['label']} · trial {index} of {len(configs)}",
+                         profile=config.get("id"), context=config.get("context"), sessions=config.get("sessions"))
                 try:
                     fresh = options(model)
                     if not any(
@@ -367,6 +371,7 @@ def optimize(model, engine="auto", context=2048, timeout=120):
                     ValueError,
                     subprocess.SubprocessError,
                 ) as err:
+                    progress("Trial failed", str(err)[:900])
                     trials.append(
                         dict(
                             engine=row["id"],
@@ -388,6 +393,7 @@ def optimize(model, engine="auto", context=2048, timeout=120):
                     profile=profile,
                     measurement=measure,
                 )
+                progress("Measured", "Generation trial passed.", measurement=measure)
                 passed.append(result)
                 trials.append(result)
             if passed:
@@ -402,6 +408,7 @@ def optimize(model, engine="auto", context=2048, timeout=120):
                     signature=row["signature"],
                 )
                 write_json(STATE / "recipes" / (row["signature"] + ".json"), recipe)
+                progress("Saved recipe", row["label"] + " · " + winner["profile"]["id"])
                 successes.append(recipe)
                 row.update(optimized=True, recipe=recipe)
     recommended = preferred(

@@ -1,279 +1,447 @@
 import QtQuick
 import QtQuick.Layouts
 import "style"
-import "ModelFormat.js" as Format
 
 ColumnLayout {
     id: page
     required property var vault
-    property string selection: ""
-    readonly property bool wide: width >= 720
-    readonly property var selected: vault.finding ? null : vault.results.find(m => key(m) === selection) || vault.results[0] || null
-    readonly property var hardware: vault.inventory.hardware || {}
-    spacing: Theme.compact ? 7 : 12
+    property string selectedKey: ""
+    property string selectedFile: ""
+    property bool advanced: false
+    readonly property bool wide: width >= 710
+    readonly property var categories: [["All tasks", ""], ["Text generation", "text-generation"], ["Vision + text", "image-text-to-text"], ["Text to image", "text-to-image"], ["Text to video", "text-to-video"], ["Text to speech", "text-to-speech"], ["Speech recognition", "automatic-speech-recognition"], ["Embeddings", "feature-extraction"], ["Summarization", "summarization"], ["Translation", "translation"], ["Question answering", "question-answering"]]
+    readonly property var sorts: [["Most downloaded", "downloads"], ["Most liked", "likes"], ["Trending", "trendingScore"], ["Recently updated", "lastModified"]]
+    readonly property var groups: {
+        const grouped = new Map();
+        for (const row of vault.results) {
+            const key = row.repo || row.id || row.name;
+            if (!grouped.has(key))
+                grouped.set(key, {
+                    key: key,
+                    title: row.source === "hub" ? row.repo : row.name,
+                    files: []
+                });
+            grouped.get(key).files.push(row);
+        }
+        return Array.from(grouped.values());
+    }
+    readonly property var group: groups.find(g => g.key === selectedKey) || null
+    readonly property var row: group ? group.files.find(f => f.file === selectedFile) || group.files[0] : null
+    readonly property string revisionKey: row && row.repo && row.revision ? JSON.stringify([row.repo, row.revision, row.file || ""]) : ""
+    property var details: ({})
+    property string detailsError: ""
+    property var fineTunes: []
+    property bool viewedTunes: false
+    property string tunesError: ""
+    spacing: 5
 
-    function key(row) {
-        return row.repo ? row.repo + "/" + row.file + "@" + row.revision : row.id;
+    function selectGroup(item) {
+        selectedFile = item.files[0].file || "";
+        selectedKey = item.key;
     }
-    function action(row) {
-        if (row.ready)
-            vault.manage(row.id);
-        else
-            vault.download(row);
+    function inspectArgs() {
+        if (!revisionKey)
+            return [];
+        const args = ["inspect-hub", "--repo", row.repo, "--revision", row.revision];
+        if (row.file)
+            args.push("--file", row.file);
+        return args;
     }
-    function actionLabel(row) {
-        return vault.t(row.ready ? "manage" : row.downloadable === false ? "unavailable" : "download");
+    onRevisionKeyChanged: {
+        details = {};
+        detailsError = "";
+        viewedTunes = false;
+        fineTunes = [];
+        tunesError = "";
+        const args = inspectArgs();
+        if (args.length)
+            inspectJob.request(args);
     }
-    function canAct(row) {
-        return row.ready || (!vault.working && row.downloadable !== false);
-    }
-
-    GridLayout {
-        columns: page.width >= 840 ? 4 : 2
-        columnSpacing: 9
-        rowSpacing: 5
-        Layout.fillWidth: true
-        ModelUi.Title {
-            Layout.columnSpan: page.width >= 840 ? 1 : 2
-            Layout.preferredWidth: page.width >= 840 ? 345 : 1
-            title: "Find a model."
-            subtitle: "Discover models that fit this computer."
-        }
-        LibraryMetric {
-            symbol: "find"
-            tint: Theme.amber
-            value: vault.source === "hub" ? "Hugging Face" : "Vault catalog"
-            label: "Model source"
-        }
-        LibraryMetric {
-            symbol: "memory"
-            tint: Theme.cyan
-            value: vault.formatMemory((vault.inventory.capacity || {}).available_mib)
-            label: "Available memory"
-        }
-        LibraryMetric {
-            visible: page.width >= 840
-            symbol: "addons"
-            tint: Theme.violet
-            value: vault.size(page.hardware.disk_free_bytes) || "Unknown"
-            label: "Storage free"
+    Connections {
+        target: vault
+        function onFindSubmittedChanged() {
+            if (!vault.findSubmitted)
+                page.selectedKey = "";
         }
     }
-    ModelUi.Panel {
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 8
-            RowLayout {
-                Layout.fillWidth: true
-                VaultUi.Search {
-                    Layout.fillWidth: true
-                    text: vault.findText
-                    placeholderText: vault.t(vault.source === "hub" ? "hubSearch" : "catalogSearch")
-                    Accessible.name: placeholderText
-                    onTextEdited: vault.editFind(text)
-                    onAccepted: vault.search()
-                }
-                VaultUi.Action {
-                    visible: vault.source === "hub"
-                    text: vault.t("search")
-                    primary: true
-                    onClicked: vault.search()
-                }
-            }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 6
-                VaultUi.Action {
-                    text: vault.t("catalog")
-                    selected: vault.source === "catalog"
-                    onClicked: vault.selectSource("catalog")
-                }
-                VaultUi.Action {
-                    text: "Hugging Face"
-                    selected: vault.source === "hub"
-                    onClicked: vault.selectSource("hub")
-                }
-                VaultUi.Action {
-                    text: vault.t("larger")
-                    selected: vault.larger
-                    onClicked: {
-                        vault.larger = !vault.larger;
-                        vault.search();
-                    }
-                }
-                VaultUi.Action {
-                    visible: vault.larger && !(vault.source === "hub" && vault.findText.toLowerCase() === "strata")
-                    text: vault.t("findStrata")
-                    onClicked: vault.findStrata()
-                }
-            }
+    VaultRequest {
+        id: inspectJob
+        controller: vault.controller
+        failureText: "Model card unavailable."
+        onFinished: (data, error) => {
+            if (JSON.stringify(job.command.slice(3)) !== JSON.stringify(page.inspectArgs()))
+                return;
+            page.details = error ? {} : data;
+            page.detailsError = error;
+        }
+    }
+    VaultRequest {
+        id: relatedJob
+        controller: vault.controller
+        failureText: "Could not read related models."
+        onFinished: (data, error) => {
+            if (job.command[4] !== page.details.base || !page.viewedTunes)
+                return;
+            page.fineTunes = data.results || [];
+            page.tunesError = error;
         }
     }
     RowLayout {
         Layout.fillWidth: true
+        VaultUi.Section {
+            text: "Find models"
+            font.pixelSize: 20
+        }
+        Item {
+            Layout.fillWidth: true
+        }
+        VaultUi.Action {
+            text: "Hugging Face"
+            selected: vault.source === "hub"
+            onClicked: vault.selectSource("hub")
+        }
+        VaultUi.Action {
+            text: vault.t("catalog")
+            selected: vault.source === "catalog"
+            onClicked: vault.selectSource("catalog")
+        }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        VaultUi.Search {
+            Layout.fillWidth: true
+            implicitHeight: 32
+            text: vault.findText
+            placeholderText: vault.t(vault.source === "hub" ? "hubSearch" : "catalogSearch")
+            Accessible.name: placeholderText
+            onTextEdited: vault.editFind(text)
+            onAccepted: vault.search()
+        }
+        VaultUi.Action {
+            text: "Search"
+            primary: true
+            onClicked: vault.search()
+        }
+    }
+    Flow {
+        Layout.fillWidth: true
+        spacing: 5
+        DiscoveryChoice {
+            visible: vault.source === "hub"
+            field: "Task"
+            choices: page.categories
+            currentValue: vault.findFilters.task || ""
+            onPicked: value => vault.setFindFilter("task", value)
+        }
+        DiscoveryChoice {
+            visible: vault.source === "hub"
+            field: "Sort"
+            choices: page.sorts
+            currentValue: vault.findFilters.sort || "downloads"
+            onPicked: value => vault.setFindFilter("sort", value)
+        }
+        VaultUi.Action {
+            text: "Fits graphics memory"
+            selected: !vault.larger
+            onClicked: {
+                vault.larger = !vault.larger;
+                vault.search();
+            }
+        }
+        VaultUi.Action {
+            visible: vault.source === "hub"
+            text: "Filters"
+            selected: page.advanced
+            onClicked: page.advanced = !page.advanced
+        }
+        VaultUi.Action {
+            visible: vault.larger && vault.findText.toLowerCase() !== "strata"
+            text: vault.t("findStrata")
+            onClicked: vault.findStrata()
+        }
+    }
+    Flow {
+        Layout.fillWidth: true
+        spacing: 5
+        visible: page.advanced && vault.source === "hub"
+        DiscoveryChoice {
+            field: "Library"
+            choices: [["All libraries", ""], ["GGUF", "gguf"], ["Transformers", "transformers"], ["Diffusers", "diffusers"], ["MLX", "mlx"], ["PEFT", "peft"]]
+            currentValue: vault.findFilters.library || ""
+            onPicked: value => vault.setFindFilter("library", value)
+        }
+        DiscoveryChoice {
+            field: "License"
+            choices: [["All licenses", ""], ["Apache 2.0", "apache-2.0"], ["MIT", "mit"], ["OpenRAIL", "openrail"], ["CC BY 4.0", "cc-by-4.0"]]
+            currentValue: vault.findFilters.license || ""
+            onPicked: value => vault.setFindFilter("license", value)
+        }
+        VaultUi.Search {
+            width: 150
+            implicitHeight: 30
+            text: vault.findFilters.author || ""
+            placeholderText: "Publisher"
+            Accessible.name: placeholderText
+            onTextEdited: vault.findFilters = Object.assign({}, vault.findFilters, {
+                author: text.trim()
+            })
+            onAccepted: vault.search()
+        }
+        VaultUi.Search {
+            width: 130
+            implicitHeight: 30
+            text: vault.findFilters.language || ""
+            placeholderText: "Language code"
+            Accessible.name: placeholderText
+            onTextEdited: vault.findFilters = Object.assign({}, vault.findFilters, {
+                language: text.trim()
+            })
+            onAccepted: vault.search()
+        }
+    }
+    VaultUi.Rule {}
+    RowLayout {
+        Layout.fillWidth: true
         Layout.fillHeight: true
-        spacing: 12
+        spacing: 9
         ColumnLayout {
+            visible: page.wide || !page.row
             Layout.fillWidth: true
             Layout.fillHeight: true
+            spacing: 4
             RowLayout {
                 Layout.fillWidth: true
                 VaultUi.Section {
                     Layout.fillWidth: true
-                    text: vault.t(vault.larger ? "allResults" : "fitResults")
+                    text: vault.finding ? "Searching…" : !vault.findSubmitted ? "Browse by task" : page.groups.length + (page.groups.length === 1 ? " model" : " models")
                 }
-                VaultUi.Hint {
-                    visible: !vault.finding
-                    text: vault.results.length + (vault.results.length === 1 ? " file" : " files")
+                VaultUi.Action {
+                    visible: vault.source === "hub" && vault.findSubmitted && !vault.finding && vault.findLimit < 32 && !vault.findText.includes("/")
+                    text: "Search more repositories"
+                    onClicked: vault.search(vault.findLimit + 8)
                 }
             }
-            VaultUi.Scroller {
-                id: list
-                ColumnLayout {
-                    width: list.availableWidth
-                    spacing: 6
-                    VaultUi.Hint {
-                        Layout.fillWidth: true
-                        visible: vault.finding || !vault.results.length
-                        text: vault.finding ? vault.t("searching") : vault.findError || (!vault.findSubmitted ? vault.t("pressSearch") : vault.t("noResults"))
-                    }
+            VaultUi.Hint {
+                visible: !vault.findSubmitted
+                text: "Search a name or choose a task."
+                Layout.fillWidth: true
+            }
+            Flow {
+                visible: !vault.findSubmitted && vault.source === "hub"
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: page.categories.slice(1)
                     VaultUi.Action {
-                        visible: !!vault.findError && !vault.finding
-                        text: vault.t("retry")
-                        onClicked: vault.search()
+                        required property var modelData
+                        text: modelData[0]
+                        onClicked: vault.setFindFilter("task", modelData[1])
                     }
-                    Repeater {
-                        model: vault.finding ? [] : vault.results
-                        ModelUi.Panel {
-                            id: result
-                            required property var modelData
-                            readonly property var row: modelData
-                            readonly property string name: row.name || row.file || row.id
-                            readonly property bool active: !!page.selected && page.key(row) === page.key(page.selected)
-                            tint: vault.modelColor(row.id || row.repo)
-                            highlighted: active
-                            ColumnLayout {
-                                anchors.fill: parent
-                                spacing: 6
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 10
-                                    ModelUi.Badge {
-                                        label: Format.badge(result.name, result.row.kind)
-                                        tint: result.tint
-                                    }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 2
-                                        VaultUi.Label {
-                                            text: result.name
-                                            font.weight: Font.DemiBold
-                                            Layout.fillWidth: true
-                                            maximumLineCount: 2
-                                            elide: Text.ElideMiddle
-                                        }
-                                        VaultUi.Hint {
-                                            text: [vault.kind(result.row.kind), (vault.size(result.row.bytes) || "Size unknown") + " on disk"].join("  ·  ")
-                                            Layout.fillWidth: true
-                                        }
-                                    }
-                                    VaultUi.Action {
-                                        visible: page.wide
-                                        text: "Inspect"
-                                        selected: result.active
-                                        onClicked: page.selection = page.key(result.row)
-                                    }
-                                    VaultUi.Action {
-                                        visible: !page.wide || result.active
-                                        text: page.actionLabel(result.row)
-                                        enabled: page.canAct(result.row)
-                                        onClicked: page.action(result.row)
-                                    }
-                                }
-                                VaultUi.Hint {
-                                    Layout.fillWidth: true
-                                    color: Theme.cyan
-                                    text: result.row.fit_label || "Fit estimate unavailable"
-                                }
-                                VaultUi.Hint {
-                                    visible: !page.wide
-                                    Layout.fillWidth: true
-                                    text: result.row.reason || ""
-                                }
+                }
+            }
+            VaultUi.Hint {
+                Layout.fillWidth: true
+                visible: !vault.finding && vault.findSubmitted && !page.groups.length
+                text: vault.findError || (vault.larger ? "No matching models in these results." : "No matches fit the current graphics memory. Clear the fit filter to see more models.")
+            }
+            ListView {
+                id: list
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 3
+                model: vault.finding ? [] : page.groups
+                delegate: Item {
+                    id: item
+                    required property var modelData
+                    width: list.width
+                    implicitHeight: rowText.implicitHeight + 14
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Inspect " + modelData.title
+                    Accessible.onPressAction: page.selectGroup(modelData)
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: page.selectGroup(modelData)
+                    Surface {
+                        anchors.fill: parent
+                        radius: 6
+                        tint: page.selectedKey === item.modelData.key ? Theme.cyan : Theme.line
+                        emphasis: page.selectedKey === item.modelData.key ? .8 : .30
+                    }
+                    RowLayout {
+                        id: rowText
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            margins: 9
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            VaultUi.Label {
+                                Layout.fillWidth: true
+                                text: item.modelData.title
+                                wrapMode: Text.WrapAnywhere
+                                font.bold: true
+                            }
+                            VaultUi.Hint {
+                                Layout.fillWidth: true
+                                text: [item.modelData.files.length > 1 ? item.modelData.files.length + " files" : vault.size(item.modelData.files[0].bytes), item.modelData.files[0].fit_label].filter(Boolean).join("  ·  ")
                             }
                         }
+                        VaultUi.Action {
+                            text: "Inspect"
+                            onClicked: page.selectGroup(item.modelData)
+                        }
+                    }
+                    TapHandler {
+                        onTapped: page.selectGroup(item.modelData)
                     }
                 }
             }
         }
-        ModelUi.Panel {
-            id: inspector
-            visible: page.wide
-            Layout.fillWidth: false
-            Layout.preferredWidth: Math.min(360, page.width * 0.32)
-            Layout.alignment: Qt.AlignTop
-            readonly property var row: page.selected || {}
-            tint: row.name ? vault.modelColor(row.id || row.repo) : Theme.line
-            highlighted: !!row.name
+        VaultUi.Scroller {
+            id: info
+            visible: !!page.row
+            Layout.fillHeight: true
+            Layout.fillWidth: !page.wide
+            Layout.preferredWidth: page.wide ? Math.min(460, page.width * .43) : page.width
             ColumnLayout {
-                anchors.fill: parent
-                spacing: 10
+                width: info.availableWidth
+                spacing: 6
+                VaultUi.Action {
+                    visible: !page.wide
+                    text: "Back to results"
+                    onClicked: page.selectedKey = ""
+                }
                 VaultUi.Section {
-                    text: "Compatibility"
-                }
-                VaultUi.Label {
-                    text: inspector.row.name || "Select a model"
                     Layout.fillWidth: true
-                    font.bold: true
-                    maximumLineCount: 3
-                    elide: Text.ElideMiddle
+                    text: page.group?.title || ""
+                    wrapMode: Text.WrapAnywhere
+                    font.pixelSize: 17
                 }
-                VaultUi.Label {
-                    visible: !!inspector.row.fit_label
-                    text: inspector.row.fit_label || ""
-                    color: Theme.cyan
+                DiscoveryChoice {
+                    visible: (page.group?.files || []).length > 1
+                    field: "File"
                     Layout.fillWidth: true
+                    choices: (page.group?.files || []).map(r => [r.file || r.name, r.file || ""])
+                    currentValue: page.row?.file || ""
+                    onPicked: value => page.selectedFile = value
                 }
                 VaultUi.Hint {
-                    text: inspector.row.reason || "Search results include an estimate for a starter workload."
-                    Layout.fillWidth: true
-                }
-                VaultUi.Rule {}
-                ModelUi.Fact {
-                    label: "Download size"
-                    value: vault.size(inspector.row.bytes) || "Unknown"
-                }
-                ModelUi.Fact {
-                    label: "Model drive free"
-                    value: vault.size(page.hardware.disk_free_bytes) || "Unknown"
-                }
-                ModelUi.Fact {
-                    label: "File format"
-                    value: String(inspector.row.format || "Unknown").toUpperCase()
-                }
-                ModelUi.Fact {
-                    visible: !!inspector.row.revision
-                    label: "Pinned revision"
-                    value: String(inspector.row.revision || "").slice(0, 12)
-                }
-                VaultUi.Hint {
-                    visible: !!inspector.row.repo
-                    text: inspector.row.repo || ""
+                    visible: !!page.row?.file
                     Layout.fillWidth: true
                     wrapMode: Text.WrapAnywhere
-                }
-                VaultUi.Rule {}
-                VaultUi.Section {
-                    text: "Capacity now"
-                }
-                CapacityGauge {
-                    vault: page.vault
-                    compact: true
-                    Layout.fillWidth: true
+                    text: page.row?.file || ""
                 }
                 VaultUi.Hint {
-                    text: "Loading uses the measured runtime budget for your selected engine."
                     Layout.fillWidth: true
+                    text: page.row?.reason || ""
+                }
+                Image {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 145
+                    source: page.details.preview || ""
+                    visible: status === Image.Ready
+                    sourceSize.width: 550
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    Accessible.name: "Publisher's model-card preview"
+                }
+                VaultUi.Hint {
+                    visible: inspectJob.busy || !!page.detailsError || (!!page.details.repo && !page.details.preview)
+                    text: inspectJob.busy ? "Reading model card…" : (page.detailsError || "No supported preview image in this revision.")
+                    Layout.fillWidth: true
+                }
+                ModelUi.Fact {
+                    label: "Download"
+                    value: vault.size(page.row?.bytes) || "Unknown"
+                }
+                ModelUi.Fact {
+                    label: "Maximum context"
+                    value: page.details.context_length || page.row?.context_length ? Number(page.details.context_length || page.row.context_length).toLocaleString(Qt.locale(), "f", 0) + " tokens" : "Not published"
+                }
+                ModelUi.Fact {
+                    label: "Ideal decode estimate"
+                    value: page.details.estimated_tps ? page.details.estimated_tps + " tok/s" : "Unavailable for this model / device"
+                }
+                VaultUi.Hint {
+                    visible: !!page.details.estimated_tps
+                    Layout.fillWidth: true
+                    text: (page.details.device || "GPU") + " · " + page.details.bandwidth_gbs + " GB/s ÷ file size. Assumes one dense weight pass per token, fully GPU-resident."
+                }
+                ModelUi.Fact {
+                    label: "Measured decode"
+                    readonly property var measured: (vault.inventory.instances || []).find(i => page.row?.id && i.model === page.row.id && i.usage?.decode_tps > 0)
+                    value: measured ? Number(measured.usage.decode_tps).toFixed(1) + " tok/s · live" : "No active measurement"
+                }
+                ModelUi.Fact {
+                    label: "Quantizations"
+                    value: (page.details.quantizations || []).join(" · ") || "Not published"
+                }
+                ModelUi.Fact {
+                    visible: !!page.details.license
+                    label: "License"
+                    value: page.details.license || ""
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 5
+                    VaultUi.Action {
+                        text: page.row?.ready ? "Use model" : "Download"
+                        primary: true
+                        enabled: !!page.row && (page.row.ready || (!vault.working && page.row.downloadable !== false && page.row.fits !== false))
+                        onClicked: page.row.ready ? vault.manage(page.row.id) : vault.download(page.row)
+                    }
+                    VaultUi.Action {
+                        text: "LoRA adapters"
+                        visible: !!(page.row?.id || page.row?.repo)
+                        onClicked: vault.openAdapters(page.row, "find")
+                    }
+                    VaultUi.Action {
+                        text: "Fine-tunes"
+                        visible: !!page.details.base
+                        onClicked: {
+                            page.viewedTunes = true;
+                            page.fineTunes = [];
+                            relatedJob.request(["related-models", page.details.base]);
+                        }
+                    }
+                    VaultUi.Action {
+                        text: "Model card"
+                        visible: !!page.details.repo
+                        onClicked: Qt.openUrlExternally("https://huggingface.co/" + page.details.repo + "/blob/" + page.details.revision + "/README.md")
+                    }
+                }
+                VaultUi.Hint {
+                    visible: page.viewedTunes
+                    text: relatedJob.busy ? "Finding related models…" : page.tunesError || (page.fineTunes.length ? "Publisher-declared fine-tunes" : "No fine-tunes declared for this base.")
+                    Layout.fillWidth: true
+                }
+                Repeater {
+                    model: page.fineTunes
+                    RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        VaultUi.Label {
+                            Layout.fillWidth: true
+                            text: parent.modelData.repo
+                            wrapMode: Text.WrapAnywhere
+                        }
+                        VaultUi.Action {
+                            text: "Find model"
+                            onClicked: {
+                                vault.findText = parent.modelData.repo;
+                                vault.findFilters = {
+                                    sort: "downloads"
+                                };
+                                vault.source = "hub";
+                                vault.larger = true;
+                                page.selectedKey = "";
+                                vault.search();
+                            }
+                        }
+                    }
                 }
             }
         }

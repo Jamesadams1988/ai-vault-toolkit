@@ -9,6 +9,8 @@ import time
 import webbrowser
 from pathlib import Path
 
+import optimization_jobs
+import storage
 import browser_commands
 import dashboard
 from engines import HARNESSES, installed
@@ -32,6 +34,7 @@ from library import (
 from resources import RESERVE_MIB, fit, hardware
 
 COMMANDS = [
+    "storage",
     "catalog",
     "assets",
     "profiles",
@@ -48,12 +51,14 @@ COMMANDS = [
     "docs",
     "logs",
     "workflow",
+    *optimization_jobs.COMMANDS,
     *browser_commands.COMMANDS,
     *dashboard.COMMANDS,
 ]
 
 
 def status(usage=False, with_dashboard=False):
+    storage.initialize()
     rows = instances()
     if usage:
         from instance_usage import attach_usage
@@ -70,10 +75,7 @@ def status(usage=False, with_dashboard=False):
     sizes = {}
     checked = {}
     for name, asset in assets.items():
-        try:
-            sizes[name] = min((ROOT / name).stat().st_size, asset["size"])
-        except OSError:
-            sizes[name] = 0
+        sizes[name] = storage.downloaded_bytes(name, asset)
         checked[name] = verified(name, asset)
     profiles = registry()
     models = []
@@ -93,6 +95,11 @@ def status(usage=False, with_dashboard=False):
                 tested=False,
             )
         )
+    for model in models:
+        model.update(storage.model_location(model, model["bytes"], model["ready"]))
+    external = storage.external_models()
+    models.extend(external)
+    local_bytes = sum(sizes.values()) + sum(row["bytes"] for row in external)
     harnesses = [
         dict(
             id=h,
@@ -114,8 +121,8 @@ def status(usage=False, with_dashboard=False):
             (r for r in active if r["id"] == "primary"),
             active[0] if active else dict(active=False, ready=False),
         ),
-        archive_bytes=sum(sizes.values()),
-        downloaded_bytes=sum(sizes.values()),
+        archive_bytes=local_bytes,
+        downloaded_bytes=local_bytes,
         total_bytes=sum(a["size"] for a in assets.values()),
         verified_files=sum(checked.values()),
         total_files=len(assets),
@@ -123,7 +130,8 @@ def status(usage=False, with_dashboard=False):
         combinations=[],
         benchmarks=[],
         task_presets=[],
-        storage_location="local",
+        storage_location=str(storage.download_dir()),
+        storage=storage.summary(),
         errors=[],
     )
     return dashboard.extend_dashboard(result, gpu, available, capacity) if with_dashboard else result
@@ -183,17 +191,23 @@ def parse():
     p.add_argument(
         "--output", type=Path, help="Write the HTML report without opening a browser"
     )
+    storage.arguments(sub)
     dashboard.add_arguments(sub)
+    optimization_jobs.add_arguments(sub)
     browser_commands.add_arguments(sub)
     return parser.parse_args()
 
 
 def main(args):
     action = args.action
+    if action == "storage":
+        return storage.update(args)
     if action == "dashboard":
         return status(args.usage, with_dashboard=True)
     if action in dashboard.COMMANDS:
         return dashboard.run(args)
+    if action in optimization_jobs.COMMANDS:
+        return optimization_jobs.run(args)
     if action in browser_commands.COMMANDS:
         return browser_commands.run(args)
     if action == "catalog":
@@ -260,7 +274,7 @@ def main(args):
             return dict(message="Wrote report", path=str(path))
         return show_local(path)
     return show_local(
-        {"docs": BASE / "README.md", "folder": ROOT, "logs": ROOT / "logs"}[action]
+        {"docs": BASE / "README.md", "folder": storage.download_dir(), "logs": ROOT / "logs"}[action]
     )
 
 

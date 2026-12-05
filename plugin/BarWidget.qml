@@ -25,14 +25,42 @@ BarWidget {
     property var previewData: ({})
     readonly property bool previewBusy: fitJob.busy
     property var lastOptimization: ({})
+    property string optimizationId: ""
+    property var optimizationRecord: ({})
+    property string optimizationOrigin: "library"
+    property bool optimizationWasDetail: false
+    property var advisor: ({})
+    property var harnessDirectory: []
+    property string harnessError: ""
+    function readSettings() { advisorRead.request(["advisor"]); catalogRead.request(["harnesses"]) }
+    function showLastOptimization() {
+        optimizationOrigin = page
+        optimizationWasDetail = modelDetail
+        page = "optimization"
+        optimizationRead.request(["optimization-status", "latest"])
+    }
+    function goBack() {
+        if (page === "optimization") {
+            page = optimizationOrigin
+            modelDetail = optimizationWasDetail
+        } else if (page === "addons") backFromAdapters()
+        else go("library")
+    }
     property string optimizeAfterAttach: ""
     readonly property bool previewValid: !statusError && !previewBusy && previewId.length > 0 && previewData.state === "fits"
     LiveHistory { id: liveHistory }
-    property string source: "catalog"
+    property string source: "hub"
+    property var findFilters: ({sort:"downloads"})
+    property var adapterBase: ({})
+    property string adapterOrigin: "library"
+    property string adapterSort: "downloads"
+    property bool adapterFromDetail: false
+    readonly property bool adapterLocal: !!adapterBase.id && library.some(m => m.id === adapterBase.id)
     property bool larger: false
     property string findText: ""
     property var results: []
     property bool findSubmitted: false
+    property int findLimit: 8
     property string findError: ""
     property var inventory: ({})
     property string statusError: ""
@@ -47,7 +75,7 @@ BarWidget {
     property bool browsed: false
     property string feedback: ""
     property string activity: ""
-    readonly property var library: (inventory.models || []).filter(m => m.ready)
+    readonly property var library: (inventory.models || []).filter(m => m.ready || m.installed)
     readonly property var selected: library.find(m => m.id === selectedId) || null
     readonly property var availableEngines: (options.engines || []).filter(e => e.available)
     readonly property var engine: availableEngines.find(e => e.id === engineId) || null
@@ -71,6 +99,21 @@ BarWidget {
         return Format.formatGigabytes(Format.gigabytesFromMib(mib))
     }
     function modelColor(id) { return Theme.modelColor(id) }
+    function marketedCapacity() {
+        const device = (inventory.hardware || {}).device_name || ""
+        return /\bRTX 3090$/.test(device) && inventory.capacity?.total_mib === 24576 ? "24 GB" : ""
+    }
+    function memoryExplanation() {
+        const cap = inventory.capacity || {}
+        if (typeof cap.total_mib !== "number") return "Capacity has not been reported."
+        const rating = marketedCapacity()
+        const spec = rating ? "NVIDIA lists this card as " + rating + ". " : ""
+        return spec + "The driver reports " + cap.total_mib.toLocaleString(Qt.locale(), "f", 0) + " MiB, equivalent to " + formatMemory(cap.total_mib) + " in decimal units."
+    }
+    function openAdaptersForModel(id) {
+        const model = library.find(m => m.id === id)
+        if (model) openAdapters(model, "library")
+    }
     function poolTitle() {
         const pool = (inventory.capacity || {}).pool
         return pool === "shared" ? "Shared" : pool === "host" ? "System" : pool === "gpu" ? "GPU" : "Device"
@@ -88,6 +131,11 @@ BarWidget {
     }
     function queryPreview() {
         if (!previewId) return
+        const row = library.find(m => m.id === previewId)
+        if (row && row.ready === false) {
+            previewData = {state:"unknown", model:row.id, reason:row.enable_reason || row.library_reason || "Check the local model files before launching."}
+            return
+        }
         const args = ["preview", previewId, "--engine", previewEngine]
         if (previewProfile) args.push("--profile", previewProfile)
         fitJob.request(args)
@@ -116,14 +164,28 @@ BarWidget {
     function toggle() { if (opened) close(); else open() }
     function closeForPopoutSwitch() { close() }
     function refresh() { if (!statusJob.busy) statusJob.request(opened ? ["dashboard", "--usage"] : ["dashboard"]) }
-    function search() {
+    function findArgs() {
+        const args = ["find", "--source", source, "--fit", larger ? "all" : "gpu"]
+        if (larger) args.push("--larger")
+        if (source === "hub") {
+            args.push("--limit", String(findLimit))
+            for (const key of ["task","library","language","license","author","sort"]) {
+                if (findFilters[key]) args.push("--"+key, String(findFilters[key]))
+            }
+        }
+        if (findText.trim()) args.push("--", findText.trim())
+        return args
+    }
+    function setFindFilter(key, value) {
+        findFilters = Object.assign({},findFilters,{[key]:value})
+        search()
+    }
+    function search(limit) {
+        findLimit = limit || 8
         findDelay.stop()
         findSubmitted = true
         findError = ""
-        let args = ["find", "--source", source]
-        if (larger) args.push("--larger")
-        if (findText.trim()) args.push("--", findText.trim())
-        findJob.request(args)
+        findJob.request(findArgs())
     }
     function editFind(text) {
         findText = text
@@ -134,11 +196,15 @@ BarWidget {
     }
     function selectSource(value) {
         if (value === source) return
+        findDelay.stop()
         source = value
         results = []
-        search()
+        findError = ""
+        findSubmitted = false
+        if (value === "catalog" || findText.trim()) search()
     }
     function findStrata() {
+        findFilters = {sort:"downloads"}
         findText = "Strata"
         source = "hub"
         larger = true
@@ -147,10 +213,10 @@ BarWidget {
     }
     function go(destination) {
         page = destination
+        if (page === "settings") readSettings()
         compactPanel = false
         if (destination !== "capacity") clearPreview()
         if (destination === "library") modelDetail = false
-        if (destination === "addons" && !selectedId && library.length) chooseModel(library[0].id)
         if (destination === "find" && source === "catalog") search()
     }
     function chooseModel(id) {
@@ -165,7 +231,17 @@ BarWidget {
         selectedId = id
         loadOptions()
     }
+    property string detailOrigin: "library"
+    property var detailPreview: ({})
+    function backFromDetail() {
+        modelDetail = false
+        if (detailOrigin === "capacity" && detailPreview.id)
+            previewModel(detailPreview.id, detailPreview.engine, detailPreview.profile)
+        else go(detailOrigin)
+    }
     function manage(id) {
+        detailOrigin = ["capacity", "library", "live", "find"].includes(page) ? page : "library"
+        detailPreview = {id:previewId, engine:previewEngine, profile:previewProfile}
         clearPreview()
         compactPanel = false
         chooseModel(id)
@@ -174,15 +250,46 @@ BarWidget {
     }
     function loadOptions() {
         optionsError = ""
+        if (selected?.kind === "local") { options = {}; engineId = ""; return }
         if (selectedId) optionsJob.request(["options", selectedId])
     }
+    function enableLocal(id) {
+        const row = library.find(m => m.id === id)
+        if (!working && row?.can_enable) act(["storage","enable",id],"Verifying the local model file…")
+    }
+    function openAdapters(row, origin) {
+        if (!row) return
+        adapterOrigin = origin || "library"
+        adapterFromDetail = modelDetail && adapterOrigin === "library"
+        adapterBase = row
+        adapterSort = "downloads"
+        if (adapterLocal) chooseModel(row.id)
+        addonResults = []
+        addonError = ""
+        addonText = ""
+        browsed = false
+        go("addons")
+        if (adapterLocal || (row.repo && row.revision)) browseAddons()
+    }
+    function backFromAdapters() {
+        go(adapterOrigin)
+        if (adapterFromDetail && adapterLocal) { chooseModel(adapterBase.id); modelDetail = true }
+    }
+    function adapterArgs() {
+        const args = ["adapters"]
+        if (adapterLocal) args.push(adapterBase.id)
+        else if (adapterBase.repo && adapterBase.revision) args.push("--repo",adapterBase.repo,"--revision",adapterBase.revision)
+        else return []
+        args.push("--sort",adapterSort)
+        if (addonText.trim()) args.push("--term", addonText.trim())
+        return args
+    }
     function browseAddons() {
-        if (!selected || !options.adapters_supported) return
+        const args = adapterArgs()
+        if (!args.length) return
         browsed = true
         addonError = ""
         addonResults = []
-        let args = ["adapters", selectedId]
-        if (addonText.trim()) args.push("--", addonText.trim())
         addonsJob.request(args)
     }
     function assetArgs(item) { return ["--repo", item.repo, "--file", item.file, "--revision", item.revision] }
@@ -190,13 +297,45 @@ BarWidget {
         if (working) return
         feedback = ""
         activity = progress
+        if (args[0] === "optimize") {
+            optimizationOrigin = page
+            optimizationWasDetail = modelDetail
+            optimizationId = "run-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10)
+            optimizationRecord = {model:args[1], engine:args[3] || "auto", status:"starting", events:[]}
+            args = ["track-optimize"].concat(args.slice(1), ["--run-id", optimizationId])
+            page = "optimization"
+            compactPanel = false
+        }
         actionJob.request(args)
     }
     function download(row) {
-        const args = row.source === "hub" || source === "hub" ? assetArgs(row) : [row.id]
+        const args = row.source === "hub" ? assetArgs(row) : [row.id]
         act(["download"].concat(args), t("downloading").arg(row.name))
     }
 
+    Timer {
+        interval: 650; repeat: true
+        running: root.opened && !!root.optimizationId && (root.working || ["running","starting"].includes(root.optimizationRecord.status))
+        onTriggered: if (!optimizationRead.busy) optimizationRead.request(["optimization-status", root.optimizationId])
+    }
+    VaultRequest {
+        id: optimizationRead; controller: root.controller; failureText: "Progress unavailable"
+        onFinished: (data, error) => {
+            if (data.id && (data.id === root.optimizationId || job.command[4] === "latest")) {
+                root.optimizationId = data.id
+                root.optimizationRecord = data
+                if (data.result) root.lastOptimization = Object.assign({}, data.result, {model:data.model, engine:data.engine})
+            } else if (error && !root.working) root.feedback = error
+        }
+    }
+    VaultRequest {
+        id: advisorRead; controller: root.controller; failureText: "Advisor settings unavailable"
+        onFinished: (data, error) => { if (!error) root.advisor = data }
+    }
+    VaultRequest {
+        id: catalogRead; controller: root.controller; failureText: "Harness directory unavailable"
+        onFinished: (data, error) => { root.harnessError = error; root.harnessDirectory = data.harnesses || [] }
+    }
     Timer { id: findDelay; interval: 250; onTriggered: root.search() }
     Timer { interval: root.opened ? 3000 : 30000; repeat: true; running: true; onTriggered: root.refresh() }
     Component.onCompleted: Qt.callLater(refresh)
@@ -207,7 +346,9 @@ BarWidget {
         onFinished: (data, error) => {
             root.statusError = error
             if (error) return
+            const wasExternal = root.selected?.kind === "local"
             root.inventory = data
+            if (wasExternal && root.selected && root.selected.kind !== "local") root.loadOptions()
             if (root.opened && job.command.includes("--usage")) liveHistory.record(data)
             if (root.opened && root.page === "capacity" && root.previewId && !root.working && !fitJob.busy) root.queryPreview()
             if (root.selectedId && !root.selected) {
@@ -217,7 +358,6 @@ BarWidget {
                 root.addonResults = []
                 root.browsed = false
             }
-            if (root.page === "addons" && !root.selectedId && root.library.length) root.chooseModel(root.library[0].id)
         }
     }
     VaultRequest {
@@ -234,10 +374,8 @@ BarWidget {
         id: findJob
         controller: root.controller
         failureText: root.t("findError")
-        property string submittedText: commandQuery(job.command)
-        function commandQuery(argv) { const i = argv.indexOf("--", 3); return i < 0 ? "" : argv[i + 1] }
         onFinished: (data, error) => {
-            if (submittedText !== root.findText.trim()) return
+            if (!root.findSubmitted || JSON.stringify(job.command.slice(3)) !== JSON.stringify(root.findArgs())) return
             root.findError = error
             root.results = error ? [] : (data.results || [])
         }
@@ -258,9 +396,9 @@ BarWidget {
         controller: root.controller
         failureText: root.t("addonsError")
         onFinished: (data, error) => {
-            if (!root.browsed || job.command[4] !== root.selectedId) return
+            if (!root.browsed || JSON.stringify(job.command.slice(3)) !== JSON.stringify(root.adapterArgs())) return
             root.addonError = error
-            root.addonResults = error ? [] : (data.results || []).filter(row => row.compatible !== false && row.downloadable !== false)
+            root.addonResults = error ? [] : (data.results || []).filter(row => row.compatible !== false || row.verified_peft_lora && row.matches_base)
         }
     }
     VaultRequest {
@@ -272,7 +410,12 @@ BarWidget {
             const message = error || data.message || root.t("done")
             root.feedback = data.path && !message.includes(data.path) ? message + "\n" + data.path : message
             const command = job.command[3]
-            if (command === "optimize") root.lastOptimization = Object.assign({},data,{model:job.command[4],engine:job.command[6],failure:error})
+            if (command === "advisor") advisorRead.request(["advisor"])
+            if (command === "track-optimize") {
+                root.lastOptimization = Object.assign({}, data, {model:job.command[4],engine:job.command[6],failure:error})
+                root.optimizationRecord = Object.assign({}, root.optimizationRecord, {status:error ? "failed" : "complete", error:error})
+                optimizationRead.request(["optimization-status", root.optimizationId])
+            }
             if (!error && command === "load") root.clearPreview()
             statusJob.request(root.opened ? ["dashboard","--usage"] : ["dashboard"])
             if (command === "use-adapter" && root.optimizeAfterAttach) {

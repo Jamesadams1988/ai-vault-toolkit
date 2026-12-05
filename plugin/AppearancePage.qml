@@ -12,7 +12,7 @@ VaultUi.Scroller {
     property int dragFrom: -1
     property int dragTo: -1
     readonly property bool wide: availableWidth >= 900
-    readonly property var sections: [["Appearance", "settings"], ["Hardware", "memory"], ["Engines", "capacity"], ["Storage", "library"], ["Chat apps", "addons"], ["Widgets", "live"]]
+    readonly property var sections: [["Appearance", "settings"], ["Hardware", "memory"], ["Harnesses", "capacity"], ["Storage", "library"], ["Default LLM", "addons"], ["Widgets", "live"]]
     readonly property var widgetNames: ({
             memory: "GPU memory",
             speed: "Decode speed",
@@ -23,7 +23,7 @@ VaultUi.Scroller {
             memory: "Budgets and observed memory",
             speed: "Token generation over time",
             instances: "Active and queued requests",
-            events: "Loads and activity from the last 5 minutes"
+            events: "Loads and activity in the selected time window"
         })
     function change(key, value) {
         Theme.setPreference(key, value);
@@ -175,7 +175,7 @@ VaultUi.Scroller {
                     Layout.fillWidth: true
                     spacing: 7
                     Repeater {
-                        model: ["cylinder", "bar"]
+                        model: ["pillar", "bar"]
                         AppearanceTile {
                             required property string modelData
                             Layout.fillWidth: true
@@ -534,43 +534,12 @@ VaultUi.Scroller {
                     }
                 }
             }
-            SettingsBox {
+            RuntimeSettings {
                 visible: !["Appearance", "Widgets"].includes(view.section)
                 Layout.columnSpan: view.wide ? 2 : 1
                 Layout.alignment: Qt.AlignTop
-                title: view.section
-                Repeater {
-                    model: view.section === "Hardware" ? [["Device", vault.inventory.hardware?.device_name || "Unavailable"], ["Memory pool", vault.poolTitle()], ["Total capacity", vault.formatMemory(vault.inventory.capacity?.total_mib)], ["Available to load", vault.formatMemory(vault.inventory.capacity?.available_mib)], ["Protected headroom", vault.formatMemory(vault.inventory.capacity?.reserve_mib)]] : view.section === "Engines" ? (vault.inventory.harnesses || []).map(h => [h.name, h.installed ? "Installed" : "Unavailable"]) : view.section === "Storage" ? [["Downloaded", vault.size(vault.inventory.downloaded_bytes) || "No downloaded files"], ["Available disk space", vault.size(vault.inventory.hardware?.disk_free_bytes) || "Unmeasured"]] : []
-                    ModelUi.Fact {
-                        required property var modelData
-                        label: modelData[0]
-                        value: modelData[1]
-                    }
-                }
-                VaultUi.Hint {
-                    visible: view.section === "Chat apps"
-                    text: "Open a model’s configuration to see compatible chat apps and set up a local connection."
-                    Layout.fillWidth: true
-                }
-                VaultUi.Hint {
-                    visible: view.section === "Engines" && !(vault.inventory.harnesses || []).length
-                    text: "Engine availability has not been reported."
-                }
-                VaultUi.Action {
-                    visible: view.section === "Engines" || view.section === "Chat apps"
-                    text: "My models"
-                    onClicked: vault.go("library")
-                }
-                VaultUi.Action {
-                    visible: view.section === "Storage"
-                    text: "Open vault folder"
-                    onClicked: vault.act(["folder"], "Opening local files…")
-                }
-                VaultUi.Action {
-                    visible: view.section === "Hardware"
-                    text: "View capacity"
-                    onClicked: vault.go("capacity")
-                }
+                vault: view.vault
+                section: view.section
             }
         }
     }

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import uuid
@@ -13,7 +14,8 @@ from http.client import HTTPConnection, HTTPException
 
 from atomic_files import write_json
 from engines import HARNESSES, command, comfy_dir, llama_library_path
-from library import ROOT, STATE, assets, lock, model_by_id, profile_for, read, verified
+from library import ROOT, STATE, assets, lock, model_by_id, profile_for, read, verified, verify
+import storage
 from resources import (
     available_after_reservations,
     device_identity,
@@ -328,10 +330,24 @@ def start_locked(model, harness, profile, instance=None, add=False):
     check = admission(model["id"], profile, rows)
     if not check["fits"]:
         raise ValueError(check["reason"])
+    # Archive-side receipts support fast inventory. Bind the first launch to
+    # bytes independently hashed by this installation before passing any file to an engine.
+    if storage.config().get("libraries"):
+        verify(model["id"])
     port = free_port(harness, rows)
     argv = command(model, harness, profile, port)
     device = hardware()
     environment = engine_environment(harness, profile, port, argv[0], device)
+    scratch = STATE / "runtime-temp" / identity
+    if scratch.is_symlink() or scratch.parent.is_symlink():
+        raise ValueError("The instance scratch path must be a local directory.")
+    scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
+    environment["TMPDIR"] = str(scratch)
+    if harness == "speech":
+        environment["AI_VAULT_SPEECH_WEIGHTS"] = str(storage.bundle_directory(model))
+        environment["GRADIO_TEMP_DIR"] = str(scratch / "gradio")
+    if harness == "comfy" and not profile.get("trial_input"):
+        argv.extend(["--temp-directory", str(scratch / "comfy")])
     (ROOT / "logs").mkdir(parents=True, exist_ok=True, mode=0o700)
     log = ROOT / "logs" / (identity + ".log")
     log.touch(mode=0o600, exist_ok=True)
@@ -359,6 +375,7 @@ def start_locked(model, harness, profile, instance=None, add=False):
         gpu=gpu_id(),
         device=device_identity(device),
         api_model=profile.get("api_model", model["id"]),
+        scratch_managed=True,
         api_path="/v1" if harness not in ("comfy", "speech") else None,
     )
     path = STATE / "instances" / (identity + ".json")
@@ -406,6 +423,10 @@ def stop_locked(identity):
             timeout=45,
             capture_output=True,
         )
+        if row.get("scratch_managed") and storage.config().get("cleanup_on_unload"):
+            scratch = STATE / "runtime-temp" / row["id"]
+            if scratch.is_dir() and not scratch.is_symlink() and not scratch.parent.is_symlink():
+                shutil.rmtree(scratch)
     return dict(
         message="Stopped selected Vault instances", instances=[r["id"] for r in targets]
     )

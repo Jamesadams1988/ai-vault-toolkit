@@ -2,20 +2,19 @@
 
 Find an AI model that fits your computer, download it, and use it locally. The Vault includes an Omarchy desktop panel and a Linux command-line tool.
 
-![AI Vault Capacity panel with three running instances, a banded GPU memory cylinder and a saved workspace](docs/preview.png)
+![AI Vault showing a selected launch recipe, running instances and a vertical GPU capacity display](docs/preview.png)
 
-*The native Omarchy panel with a sample workspace. The installed panel reads its models, budgets and telemetry from your controller.* [Live panel during a two-model CUDA run](docs/live-preview.png) · [Eight screens from the native interface](docs/interface-gallery.jpg)
+*Captured from the running Omarchy plugin.* [Live monitoring](docs/live-preview.png) · [Native interface gallery](docs/interface-gallery.jpg)
 
 ## Use the panel
 
-- **Capacity** shows the selected device, budgets of running instances, protected headroom and room for another load. Drag a downloaded model onto the cylinder or select it from the list. Review the before-and-after preview, then choose **Load model**. If the budget is unknown, open its configuration to measure it. If space is short, review instances to unload or select a smaller measured profile. Click an occupied band to inspect that instance. Save a named workspace to restore its models and profiles together.
-- **Live** charts measured memory and engine-reported throughput, with request counts and a recent event timeline. Unsupported readings are labeled. Each model keeps its color across the dashboard.
-- **Find** searches the Vault catalog or Hugging Face for files that fit local memory and storage. **Include larger models** includes eligible RAM and Strata placements. Choose **Download** to fetch the selected files.
-- **My models** shows downloads, running instances, installed engines, and measured configurations. **Auto optimize** tests settings on this computer and saves successful results. Review the winning recipe, set up an available chat app, or preview a new load.
-- **Add-ons** finds compatible LoRAs for a downloaded base model. Attach an adapter and remeasure the combined configuration before loading.
-- **Settings** changes the theme, model colors, glow, motion, density and capacity labels. Choose a cylinder or stacked bar, or reorder and hide widgets on Live. **Compact** switches to a small desktop-bar panel with available memory and instance shortcuts.
+- **Capacity** puts downloaded models on the left, launch recipes and running instances in the center, and the memory pillar on the right. Select a model or drag it onto the pillar. Compare sessions, tokens per session, tested speed and memory, then choose **Launch instance**. The preview shows the remaining capacity or shortfall. Click a running band to inspect its instance, or save a workspace to restore several instances together.
+- **My models** includes models from connected folders and identifies partial, offline or external files. Choose **Enable in Vault** on a supported standalone local GGUF to verify it in place. Open a model to inspect its files, change settings, browse matching LoRAs or run **Auto optimize**. The optimization screen records each trial, its measured result and the saved recipe.
+- **Live** plots sampled memory and throughput. Choose a 1, 5, 15 or 30 minute window. Pause and rewind to inspect a past sample. The history grows while the panel is open. Missing readings appear as unavailable.
+- **Find** opens on Hugging Face with an empty search. Browse by task, filter to models estimated to fit the local hardware, or include larger models. Inspect a model to browse published files, quantizations, declared context, related models, card images and base-specific LoRAs. The bandwidth estimate is an idealized ceiling for eligible models. Measured speed comes from an actual run.
+- **Settings** controls appearance, model colors, a flat pillar or slim vertical bar, and the Live widgets. **Harnesses** describes installed and available tools. **Storage** connects existing model folders, sets the destination for future downloads and can clear Vault-managed scratch files on unload. **Default LLM** optionally selects a local model to explain benchmark results. **Compact** opens a small desktop-bar panel.
 
-The panel uses decimal GB (one billion bytes) for memory capacity, runtime budgets and protected headroom. On-disk file sizes also use decimal units. The device view follows the selected GPU, system RAM or shared memory pool. The chart retains up to five minutes of samples in the current panel session.
+Capacity, protected headroom, runtime budgets and on-disk sizes use decimal GB (one billion bytes). Hardware settings also show the original driver reading. On a GeForce RTX 3090, the advertised 24 GB corresponds to 25.8 decimal GB in this view. [NVIDIA specifications](https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/rtx-3090/)
 
 The finder estimates what will fit. Auto optimize measures a short workload on your computer. Longer conversations, several users, and larger images can need more memory. [How fitting and optimization work](vault/README.md)
 

@@ -1,11 +1,13 @@
 """Build loopback-only engine arguments from catalog assets and runtime paths."""
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 
 from atomic_files import write_json
-from library import BASE, DATA, ROOT, STATE, read
+from library import BASE, DATA, ROOT, STATE, asset_path, read
 from profiles import llama_command
 from qwen4 import QWEN4_MODELS, qwen4_command
 
@@ -97,16 +99,31 @@ def llama_library_path(executable, inherited=""):
     return os.pathsep.join(dict.fromkeys(directories))
 
 
+def runtime_path(relative):
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    primary = ROOT / "runtime" / relative
+    installed_path = data / "ai-vault/runtime" / relative
+    return primary if primary.exists() or not installed_path.exists() else installed_path
+
+
 def comfy_dir():
-    return (
-        Path(os.environ.get("AI_VAULT_COMFY_DIR", ROOT / "runtime/ComfyUI"))
-        .expanduser()
-        .resolve()
-    )
+    return Path(os.environ.get("AI_VAULT_COMFY_DIR") or runtime_path("ComfyUI")).expanduser().resolve()
+
+
+def comfy_python():
+    preferred = runtime_path("comfy-venv/bin/python")
+    return binary("AI_VAULT_COMFY_PYTHON", preferred if preferred.is_file() else "python3")
 
 
 def speech_python():
-    return binary("AI_VAULT_SPEECH_PYTHON", ROOT / "runtime/speech-venv/bin/python")
+    return binary("AI_VAULT_SPEECH_PYTHON", runtime_path("speech-venv/bin/python"))
+
+
+def inkling_server():
+    candidate = binary("AI_VAULT_NINFER_SERVER", "ninfer-serve")
+    if not candidate and not os.environ.get("AI_VAULT_NINFER_SERVER"):
+        candidate = binary("AI_VAULT_NINFER_SERVER", ROOT / "runtime/inkling/ninfer-serve")
+    return str(Path(candidate).resolve()) if candidate else None
 
 
 def inkling_weights():
@@ -132,34 +149,36 @@ def installed(harness, model=None):
         return bool(llama_server(model))
     if harness == "comfy":
         return (comfy_dir() / "main.py").is_file() and bool(
-            binary("AI_VAULT_COMFY_PYTHON", "python3")
+            comfy_python()
         )
     if harness == "speech":
         return bool(speech_python())
     if harness == "llama-inkling":
         return (
-            bool(binary("AI_VAULT_NINFER_SERVER", "ninfer-serve"))
+            bool(inkling_server())
             and inkling_weights().is_file()
         )
     return False
 
 
 def prepare_comfy():
-    paths = STATE / "comfy/models"
+    sources = {name: asset_path(source) for name, source in read(DATA / "comfy-assets.json").items()}
+    mapping = hashlib.sha256(json.dumps({n: str(s) for n, s in sources.items()}, sort_keys=True).encode()).hexdigest()[:20]
+    paths = STATE / "comfy" / mapping / "models"
     paths.mkdir(parents=True, exist_ok=True)
     groups = set()
-    for name, source in read(DATA / "comfy-assets.json").items():
+    for name, source in sources.items():
         groups.add(name.split("/")[0])
         target = paths / name
         target.parent.mkdir(exist_ok=True)
         if not target.is_symlink() and not target.exists():
             try:
-                target.symlink_to(ROOT / source)
+                target.symlink_to(source)
             except FileExistsError:
                 pass
-        if target.resolve() != (ROOT / source).resolve():
+        if target.resolve() != source.resolve():
             raise ValueError("Comfy model alias is occupied: " + name)
-    config = STATE / "comfy/extra-model-paths.json"
+    config = paths.parent / "extra-model-paths.json"
     write_json(
         config, {"vault": {"base_path": str(paths), **{g: g for g in sorted(groups)}}}
     )
@@ -183,7 +202,7 @@ def command(model, harness, profile, port):
         args = [
             server,
             "--model",
-            str(ROOT / model["model"]),
+            str(asset_path(model["model"])),
             "--alias",
             identity,
             "--host",
@@ -216,10 +235,10 @@ def command(model, harness, profile, port):
         else:
             args.extend(["--fit", "on", "--fit-target", str(profile["reserve_mib"])])
         if profile.get("adapter_path"):
-            args.extend(["--lora", str(ROOT / profile["adapter_path"])])
+            args.extend(["--lora", str(asset_path(profile["adapter_path"]))])
         return args
     if harness == "llama":
-        weights = ROOT / model["model"]
+        weights = asset_path(model["model"])
         if identity in QWEN4_MODELS:
             executable = llama_server(model)
             return qwen4_command(executable, weights, identity, profile, port)
@@ -237,9 +256,9 @@ def command(model, harness, profile, port):
         return [
             llama_server(model),
             "-m",
-            str(ROOT / weights),
+            str(asset_path(weights)),
             "--mmproj",
-            str(ROOT / projection),
+            str(asset_path(projection)),
             "--host",
             "127.0.0.1",
             "--port",
@@ -270,7 +289,7 @@ def command(model, harness, profile, port):
         ):
             raise ValueError("NInfer requires the native Inkling 256K profile")
         return [
-            binary("AI_VAULT_NINFER_SERVER", "ninfer-serve"),
+            inkling_server(),
             str(inkling_weights()),
             "--host",
             "127.0.0.1",
@@ -299,7 +318,7 @@ def command(model, harness, profile, port):
     if harness == "comfy":
         config = prepare_comfy()
         return [
-            binary("AI_VAULT_COMFY_PYTHON", "python3"),
+            comfy_python(),
             str(BASE / "comfy_server.py"),
             "--listen",
             "127.0.0.1",

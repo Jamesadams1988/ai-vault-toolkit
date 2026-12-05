@@ -42,8 +42,7 @@ ModelUi.Panel {
                     text: card.name
                     Layout.fillWidth: true
                     font.pixelSize: 17
-                    maximumLineCount: 2
-                    elide: Text.ElideMiddle
+                    wrapMode: Text.Wrap
                 }
                 VaultUi.Hint {
                     text: card.kind

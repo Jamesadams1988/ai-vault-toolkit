@@ -14,7 +14,8 @@ import uuid
 
 from engines import binary, command
 from instances import engine_environment, free_port, unit
-from library import DATA, ROOT, STATE, read
+from library import DATA, STATE, asset_path, read, verify
+import storage
 from resources import hardware
 
 MIB = 1024**2
@@ -47,7 +48,7 @@ def remaining(deadline):
 
 def import_ollama(model, p, port, folder, deadline):
     # The Ollama daemon uses a private content store. The import is local and idempotent.
-    weights = ROOT / model["model"]
+    weights = asset_path(model["model"])
     description = folder / "Modelfile"
     # A fixed safe basename also handles spaces and Modelfile metacharacters in vault paths.
     (folder / "weights.gguf").symlink_to(weights)
@@ -207,8 +208,16 @@ def service(model, profile, port, folder, deadline):
     name = unit("probe-" + uuid.uuid4().hex[:12])
     log = folder / "engine.log"
     log.touch(mode=0o600)
+    if storage.config().get("libraries"):
+        verify(model["id"])
     args = command(model, profile["recipe_engine"], profile, port)
     env = engine_environment(profile["recipe_engine"], profile, port, args[0])
+    env["TMPDIR"] = str(folder)
+    if profile["recipe_engine"] == "speech":
+        env["AI_VAULT_SPEECH_WEIGHTS"] = str(storage.bundle_directory(model))
+        env["GRADIO_TEMP_DIR"] = str(folder / "gradio")
+    if profile["recipe_engine"] == "comfy":
+        args.extend(["--temp-directory", str(folder / "comfy-temp")])
     options = [
         "systemd-run",
         "--user",
@@ -258,6 +267,8 @@ def service(model, profile, port, folder, deadline):
 
 
 def trial(model, profile, available, rows, timeout):
+    from optimization_jobs import progress
+
     engine = profile["recipe_engine"]
     port = free_port(engine, rows)
     baseline = hardware()
@@ -282,6 +293,7 @@ def trial(model, profile, available, rows, timeout):
             p["trial_input"] = str(test_input)
             (folder / "comfy-user").mkdir()
             p["trial_user"] = str(folder / "comfy-user")
+        progress("Loading engine", "Starting the trial service and sampling GPU and host memory.")
         # Stop the service before joining a generation request if the guard trips.
         with (
             concurrent.futures.ThreadPoolExecutor(max_workers=1) as worker,
@@ -346,5 +358,6 @@ def trial(model, profile, available, rows, timeout):
                     except (OSError, ValueError, HTTPException):
                         pass
                     else:
+                        progress("Generating", "Engine ready. Running the benchmark workload and measuring peak memory.")
                         job = worker.submit(generate, model, p, port, folder, deadline)
                 time.sleep(0.15)

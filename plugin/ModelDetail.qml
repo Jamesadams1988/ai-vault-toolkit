@@ -7,12 +7,13 @@ ColumnLayout {
     id: detailPage
     required property var vault
     readonly property var model: vault.selected || {}
+    readonly property bool filesOnly: model.kind === "local" || (!!model.installed && model.ready === false)
     readonly property var engine: vault.engine || {}
     readonly property var recipe: engine.recipe || {}
     readonly property var profile: recipe.profile || {}
     property string profileId: ""
     property bool pickingProfile: false
-    readonly property var eligibleProfiles: (model.load_profiles || []).filter(entry => entry.engine === vault.engineId)
+    readonly property var eligibleProfiles: Format.uniqueRecipes((model.load_profiles || []).filter(entry => entry.engine === vault.engineId), profileId)
     readonly property var choice: eligibleProfiles.find(entry => entry.profile.id === profileId) || eligibleProfiles[0]
     readonly property var loadProfile: choice ? choice.profile : profile
     readonly property var measure: recipe.measurement || {}
@@ -39,14 +40,15 @@ ColumnLayout {
     readonly property bool contextApplies: ["llama", "ollama", "northcua", "strata"].indexOf(vault.engineId) >= 0
     property string currentSelection: vault.selectedId
     onCurrentSelectionChanged: {
-        view = "Configuration";
+        view = filesOnly ? "Files" : "Configuration";
         contextInput = "";
         showUnavailable = false;
         profileId = "";
         pickingProfile = false;
     }
     onVisibleChanged: if (visible)
-        view = "Configuration"
+        view = filesOnly ? "Files" : "Configuration"
+    onFilesOnlyChanged: if (visible) view = filesOnly ? "Files" : "Configuration"
     spacing: Theme.compact ? 6 : 10
 
     function optimize() {
@@ -94,9 +96,10 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true
                     VaultUi.Action {
-                        text: vault.t("back")
-                        quiet: true
-                        onClicked: vault.modelDetail = false
+                        text: "←  Back to " + (({"capacity":"Capacity", "live":"Live", "find":"Find"})[vault.detailOrigin] || "My models")
+                        selected: true
+                        implicitHeight: 32
+                        onClicked: vault.backFromDetail()
                     }
                     VaultUi.Hint {
                         text: "My models   /   " + (detailPage.model.name || "")
@@ -132,7 +135,7 @@ ColumnLayout {
                                 tint: Theme.muted
                             }
                             ModelUi.Chip {
-                                label: "Downloaded"
+                                label: detailPage.model.ready ? "Downloaded" : detailPage.model.library_state || "Unavailable"
                                 tint: Theme.cyan
                             }
                         }
@@ -170,7 +173,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 5
                     Repeater {
-                        model: ["Configuration", "Performance", "Files"]
+                        model: detailPage.filesOnly ? ["Files"] : ["Configuration", "Performance", "Files"]
                         VaultUi.Action {
                             required property string modelData
                             text: modelData
@@ -181,12 +184,12 @@ ColumnLayout {
                     }
                 }
                 VaultUi.Hint {
-                    visible: vault.loadingOptions || !!vault.optionsError
+                    visible: !detailPage.filesOnly && (vault.loadingOptions || !!vault.optionsError)
                     text: vault.optionsError || vault.t("readingOptions")
                     Layout.fillWidth: true
                 }
                 VaultUi.Action {
-                    visible: !!vault.optionsError
+                    visible: !detailPage.filesOnly && !!vault.optionsError
                     text: vault.t("retry")
                     onClicked: vault.loadOptions()
                 }
@@ -271,7 +274,7 @@ ColumnLayout {
                                         primary: true
                                         tint: vault.modelColor(vault.selectedId)
                                         text: vault.t("optimize")
-                                        enabled: !vault.working && !vault.loadingOptions && (!detailPage.contextApplies || detailPage.validContext)
+                                        enabled: !!detailPage.model.ready && !vault.working && !vault.loadingOptions && (!detailPage.contextApplies || detailPage.validContext)
                                         onClicked: detailPage.optimize()
                                     }
                                     VaultUi.Action {
@@ -329,6 +332,11 @@ ColumnLayout {
                                         value: typeof detailPage.loadProfile.gpu_layers === "number" ? String(detailPage.loadProfile.gpu_layers) : "Engine default"
                                     }
                                 }
+                                VaultUi.Hint {
+                                    visible: !!detailPage.loadProfile.id
+                                    text: detailPage.contextApplies ? Format.measuredSpeed(detailPage.loadProfile, detailPage.recipe.profile?.id === detailPage.loadProfile.id ? detailPage.measure : null) : Format.testedDuration(detailPage.loadProfile, detailPage.recipe.profile?.id === detailPage.loadProfile.id ? detailPage.measure : null)
+                                    Layout.fillWidth: true
+                                }
                                 VaultUi.Action {
                                     visible: detailPage.eligibleProfiles.length > 1
                                     text: detailPage.pickingProfile ? "Close profiles" : "Choose measured profile"
@@ -371,7 +379,7 @@ ColumnLayout {
                                 VaultUi.Action {
                                     visible: !!vault.options.adapters_supported
                                     text: vault.t("modelAddons")
-                                    onClicked: vault.go("addons")
+                                    onClicked: vault.openAdapters(detailPage.model, "library")
                                 }
                             }
                         }
@@ -440,7 +448,7 @@ ColumnLayout {
                             VaultUi.Action {
                                 text: vault.t("start")
                                 primary: true
-                                enabled: !vault.working && !vault.loadingOptions && !!vault.engineId
+                                enabled: !!detailPage.model.ready && !vault.working && !vault.loadingOptions && !!vault.engineId
                                 onClicked: vault.previewModel(vault.selectedId, vault.engineId, detailPage.loadProfile.id || "")
                             }
                         }
@@ -564,6 +572,24 @@ ColumnLayout {
                         VaultUi.Section {
                             text: "Downloaded files"
                         }
+                        VaultUi.Hint {
+                            visible: !!(detailPage.model.enable_reason || detailPage.model.library_reason)
+                            Layout.fillWidth: true
+                            text: detailPage.model.enable_reason || detailPage.model.library_reason || ""
+                        }
+                        VaultUi.Action {
+                            visible: detailPage.model.can_enable === true
+                            text: "Enable in Vault"
+                            primary: true
+                            enabled: !vault.working
+                            onClicked: vault.enableLocal(detailPage.model.id)
+                        }
+                        VaultUi.Label {
+                            visible: !!detailPage.model.source_library
+                            Layout.fillWidth: true
+                            wrapMode: Text.WrapAnywhere
+                            text: detailPage.model.source_library ? "Library folder    " + detailPage.model.source_library : ""
+                        }
                         ModelUi.Fact {
                             label: "Total file size"
                             value: vault.size(detailPage.model.total_bytes || detailPage.model.bytes) || "Unknown"
@@ -591,8 +617,14 @@ ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 6
                             VaultUi.Action {
-                                text: "Open vault folder"
-                                onClicked: vault.act(["folder"], vault.t("opening"))
+                                text: detailPage.model.source_library ? "Open library folder" : "Open vault folder"
+                                enabled: detailPage.model.library_state !== "offline"
+                                onClicked: {
+                                    const path = detailPage.model.source_library || ""
+                                    if (path.startsWith("/"))
+                                        Qt.openUrlExternally("file://" + path.split("/").map(encodeURIComponent).join("/"))
+                                    else vault.act(["folder"], vault.t("opening"))
+                                }
                             }
                             VaultUi.Action {
                                 visible: /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(detailPage.model.source_repo || "")

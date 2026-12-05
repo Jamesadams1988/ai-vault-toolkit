@@ -18,7 +18,7 @@ ai-vault workspace restore 'Code and voice'
 
 ## Find, download and run
 
-`find` checks available memory, existing Vault reservations and storage at `AI_VAULT_ROOT`. For ordinary GGUF text models it estimates a short-context working set from weight size and room for cache and runtime buffers. GPU and system RAM are separate budgets. Integrated GPUs share RAM with the CPU. On machines without usable graphics telemetry, standalone GGUF models can still qualify for CPU inference. Linux cgroup RAM limits count toward the available budget. `AI_VAULT_BACKEND=cpu` explicitly selects the CPU path.
+`find` checks available memory, existing Vault reservations and storage in the selected download folder. For ordinary GGUF text models it estimates a short-context working set from weight size and room for cache and runtime buffers. GPU and system RAM are separate budgets. Integrated GPUs share RAM with the CPU. On machines without usable graphics telemetry, standalone GGUF models can still qualify for CPU inference. Linux cgroup RAM limits count toward the available budget. `AI_VAULT_BACKEND=cpu` explicitly selects the CPU path.
 
 ```sh
 ./vault/ai-vault find qwen
@@ -37,6 +37,26 @@ For a Hub model, pass the `repo`, `file` and `revision` from a search result to 
 
 **Chat apps.** Terminal chat comes with the Vault. The panel also detects Pi, OpenCode and Aider and offers setup for compatible text engines. Existing Vault installations of Pi and OpenCode are also detected. To supply another executable outside PATH, use `AI_VAULT_PI`, `AI_VAULT_OPENCODE` or `AI_VAULT_AIDER`. Each configured launcher lives under the Vault’s private state directory. It resolves the current local service URL and model alias when opened. `ai-vault stop --instance NAME` stops a named service.
 
+### Existing libraries and progress
+
+Use **Settings → Storage** or the commands below to connect an existing model library in place. Changing the download folder affects future downloads. Cleanup on unload is opt-in and limited to the instance's managed scratch space.
+
+```sh
+ai-vault storage add-library /path/to/model-library
+ai-vault storage set-downloads /path/to/new-downloads
+ai-vault storage rescan
+ai-vault storage enable EXTERNAL_MODEL_ID
+ai-vault storage enable MODEL_ID
+ai-vault storage cleanup-on-unload on
+ai-vault harnesses
+```
+
+For archives containing benchmarks made on this computer, pass `--local-measurements` to `storage add-library`. Imported results are tied to the selected hardware and exact recipe. Files from other local libraries also appear in My models. For a supported single-file GGUF chat model, choose **Enable in Vault**. Vault verifies its contents in place and can then measure a recipe using **Auto optimize**. Changing the file invalidates the verification. Other formats stay visible with their compatibility status.
+
+A connected standalone GGUF chat model can be enabled in place. The controller checks its header, records a SHA-256 digest and offers local optimization. Other file types remain visible in the library.
+
+The plugin uses `track-optimize MODEL --engine llama --run-id RUN_IDENTIFIER` to record stages and real trial results. Inspect the newest run with `ai-vault optimization-status latest`. Under **Settings → Default LLM**, optionally select a local OpenAI-compatible endpoint and model. The optimizer runs the benchmarks directly. When an advisor is configured, its prompt and reply appear in the optimization view.
+
 ## Strata and other text engines
 
 | Engine | Model choice and setup |
@@ -49,7 +69,7 @@ Strata placement depends on the pack and backend. The finder checks GPU and syst
 
 ## LoRA add-ons
 
-A LoRA changes how a base model behaves. Open **Add-ons** for a downloaded GGUF model or run `ai-vault adapters MODEL QUERY`. The browser checks the publisher’s declared base model. Choose a file and immutable revision from the results.
+A LoRA changes how a base model behaves. Choose **LoRA adapters** from a model in Find, or manage adapters from a downloaded GGUF model or run `ai-vault adapters MODEL QUERY`. The browser checks the publisher’s declared base model. Choose a file and immutable revision from the results.
 
 ```sh
 ./vault/ai-vault add-adapter MODEL --repo REPO --file FILE --revision REVISION

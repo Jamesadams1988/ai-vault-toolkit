@@ -49,8 +49,8 @@ ColumnLayout {
         const remaining = (previewFits || short) && numeric(free) ? Math.max(0, free - requested) : free
         add("Available", remaining, Theme.cyan, "free")
         add("Protected", capacity.reserve_mib, Theme.muted, "reserve")
-        // Pin protected memory to the rim. Overcommitted bands keep their real budget in the
-        // legend; only the portion inside the model limit can occupy space in the vessel.
+        // Pin protected memory to the top. Overcommitted bands keep their real budget in the
+        // legend; only the portion inside the model limit can occupy space in the pillar.
         let used = 0
         for (const p of items) {
             p.start = p.role === "reserve" ? modelLimit : used
@@ -63,30 +63,26 @@ ColumnLayout {
     Item {
         id: figure
         Layout.fillWidth: true
-        implicitHeight: gauge.bar ? (gauge.compact && !gauge.richBar ? 24 : 44) : gauge.cylinderHeight
+        implicitHeight: gauge.compact ? 74 : gauge.cylinderHeight
         Accessible.role: Accessible.Graphic
         Accessible.name: gauge.poolName + ", " + gauge.vault.formatMemory(gauge.capacity.total_mib) + " total"
         Accessible.description: gauge.parts.map(p => p.label + " " + gauge.vault.formatMemory(p.size)).join(", ")
         Canvas {
             id: surface
             objectName: "capacityBandDrawing"
-            readonly property real axisWidth: gauge.bar || width < 138 ? 0 : Math.max(56, Math.min(81, 24 + gauge.vault.formatMemory(gauge.total).length*6.6))
-            readonly property real calloutWidth: gauge.callouts && gauge.labels && !gauge.bar && width >= 294 ? Math.min(106,width*0.27) : 0
-            readonly property real vesselWidth: gauge.bar ? Math.max(1,width-4) : Math.min(228,Math.max(48,width-axisWidth-calloutWidth-12))
-            readonly property real leftEdge: gauge.bar ? 2 : Math.round(axisWidth+(width-axisWidth-calloutWidth-vesselWidth)/2)
-            readonly property real rimHeight: gauge.bar ? 0 : Math.min(9,vesselWidth/18)
-            readonly property real topEdge: gauge.bar ? 2 : rimHeight+7
-            readonly property real vesselHeight: Math.max(1,height - 2*topEdge)
+            readonly property real vesselWidth: Math.max(5, Math.min(width - 4, gauge.bar ? (gauge.compact ? 15 : 33) : Math.max(45, Math.min(114, width * .40))))
+            readonly property real leftEdge: Math.round((width - vesselWidth) / 2)
+            readonly property real topEdge: gauge.compact ? 2 : 9
+            readonly property real vesselHeight: Math.max(1, height - 2 * topEdge)
             anchors.fill: parent
-            property var styleKey: [gauge.parts,gauge.total,gauge.bar,gauge.labels,gauge.richBar,gauge.blocked,Theme.bg,Theme.text,
-                                    Theme.glow,axisWidth,calloutWidth,rimHeight]
+            property var styleKey: [gauge.parts, gauge.total, gauge.bar, gauge.labels, gauge.short, Theme.bg, Theme.text, Theme.line, vesselWidth]
             onStyleKeyChanged: requestPaint()
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
             function bandAt(px, py) {
                 if (!gauge.total || px < leftEdge || px > leftEdge + vesselWidth ||
                     py < topEdge || py > topEdge + vesselHeight) return null
-                const fraction = gauge.bar ? (px - leftEdge) / vesselWidth : 1 - (py - topEdge) / vesselHeight
+                const fraction = 1 - (py - topEdge) / vesselHeight
                 const amount = fraction * gauge.total
                 return gauge.parts.find(p => amount >= p.start && amount < p.end && !!p.model) || null
             }
@@ -131,9 +127,8 @@ ColumnLayout {
                 }
                 VaultUi.Hint {
                     Layout.fillWidth: true
-                    text: modelData.label
-                    maximumLineCount: 1
-                    elide: Text.ElideRight
+                    text: modelData.role === "reserve" ? "Protected headroom" : modelData.role === "preview" ? "Proposed · " + gauge.modelName(modelData.model) : modelData.label
+                    wrapMode: Text.Wrap
                 }
                 VaultUi.Hint { text: gauge.vault.formatMemory(modelData.size) }
                 TapHandler { enabled: !!legend.modelData.model; onTapped: gauge.inspect(legend.modelData.model, legend.modelData.instance) }

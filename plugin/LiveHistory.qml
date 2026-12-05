@@ -31,7 +31,7 @@ QtObject {
             pool = identity;
         }
         const rates = {}, observed = {}, sources = {}, current = {};
-        const recent = events.filter(e => e.time >= now - 300000);
+        const recent = events.filter(e => e.time >= now - 1800000);
         const rows = (data.instances || []).filter(i => i.active);
         if (previous === null)
             note(recent, now, "Monitoring started");
@@ -65,7 +65,7 @@ QtObject {
                     note(recent, now, "Instance unloaded · " + id, previous[id].model);
             }
         // A missed poll or time spent outside the dashboard is a gap in the plot.
-        samples = samples.filter(s => s.time >= now - 300000).concat([
+        samples = samples.filter(s => s.time >= now - 1800000).concat([
             {
                 time: now,
                 total: number(capacity.used_mib),
@@ -74,8 +74,8 @@ QtObject {
                 observed: observed,
                 sources: sources
             }
-        ]).slice(-160);
+        ]).slice(-620);
         previous = current;
-        events = recent.slice(0, 40);
+        events = recent.slice(0, 240);
     }
 }

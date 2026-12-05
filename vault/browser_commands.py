@@ -6,6 +6,8 @@ import library
 
 COMMANDS = (
     "find",
+    "inspect-hub",
+    "related-models",
     "download",
     "adapters",
     "add-adapter",
@@ -28,12 +30,28 @@ def add_arguments(sub):
         action="store_true",
         help="Include system RAM and supported tiered engines",
     )
+    search.add_argument("--fit", choices=["gpu", "all"])
+    search.add_argument("--limit", type=int, default=8, help="Maximum Hub repositories to inspect (1–32)")
+    for field in ("task", "library", "language", "license", "author", "sort"):
+        search.add_argument("--" + field)
+    inspect = sub.add_parser("inspect-hub", help="Read the selected revision and its model card")
+    inspect.add_argument("--repo", required=True)
+    inspect.add_argument("--revision", required=True)
+    inspect.add_argument("--file")
+    related = sub.add_parser("related-models", help="Find publisher-declared fine-tunes")
+    related.add_argument("base")
+    related.add_argument("query", nargs="?", default="")
+    related.add_argument("--sort",default="downloads")
     download = sub.add_parser("download", help="Fetch and verify a selected model")
     download.add_argument("model", nargs="?")
     adapters = sub.add_parser(
         "adapters", help="Find Hugging Face add-ons for this base model"
     )
-    adapters.add_argument("model")
+    adapters.add_argument("model", nargs="?")
+    adapters.add_argument("--repo")
+    adapters.add_argument("--revision")
+    adapters.add_argument("--sort", default="downloads")
+    adapters.add_argument("--term")
     adapters.add_argument("query", nargs="?", default="")
     add = sub.add_parser("add-adapter", help="Download and verify a compatible add-on")
     add.add_argument("model")
@@ -89,6 +107,10 @@ def options(model):
     data["clients"] = clients.list_clients(model, data)
     data["adapters"] = [adapter_choice(r) for r in hub.adapters(model)]
     definition = library.model_by_id(model)
+    asset = library.assets().get(definition.get("model"), {})
+    data["source_repo"] = definition.get("source_repo") or asset.get("repo")
+    data["source_revision"] = definition.get("revision") or asset.get("revision")
+    data["source_file"] = asset.get("source")
     data["adapters_supported"] = (
         "llama" in definition["harnesses"]
         and definition.get("format", "gguf") == "gguf"
@@ -99,7 +121,14 @@ def options(model):
 def run(args):
     action = args.action
     if action == "find":
-        return finder.search(args.query, args.source, args.larger)
+        filters = {k:getattr(args,k) for k in ("task","library","language","license","author","sort") if getattr(args,k,None)}
+        return finder.search(args.query, args.source, args.larger, filters=filters, fit=getattr(args, "fit", None), limit=getattr(args, "limit", 8))
+    if action == "inspect-hub":
+        from hub_inspector import inspect
+        return inspect(args.repo, args.revision, args.file)
+    if action == "related-models":
+        from hub_inspector import derivatives
+        return dict(results=derivatives(args.base, args.query, args.sort))
     if action == "download":
         if args.model and not any((args.repo, args.file, args.revision)):
             item = finder.catalog_row(library.model_by_id(args.model), library.assets())
@@ -131,10 +160,13 @@ def run(args):
             return hub.download_catalog(args.model)
         return hub.download(args.repo, args.file, "model", revision=args.revision)
     if action == "adapters":
+        remote = (args.repo, args.revision) if args.repo and args.revision else None
+        if bool(args.repo) != bool(args.revision) or bool(args.model) == bool(remote):
+            raise ValueError("Supply a local model or the selected Hub repository and revision.")
         return dict(
             results=[
                 adapter_choice(row)
-                for row in hub.search(args.query, "adapter", args.model)
+                for row in hub.search(args.term or args.query, "adapter", args.model, remote_base=remote, filters={"sort":args.sort})
             ]
         )
     if action == "add-adapter":

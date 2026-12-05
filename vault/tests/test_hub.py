@@ -138,6 +138,46 @@ class HubTests(unittest.TestCase):
         self.assertTrue(row["downloadable"])
         self.assertFalse(library.ROOT.exists())
 
+    def test_remote_adapter_search_validates_headers_and_pinned_base(self):
+        rows = hub.search("", "adapter", remote_base=(MODEL, REV), filters={"sort": "likes"})
+        choices = {row["filename"]: row for row in rows}
+        self.assertTrue(choices["weights-lora.gguf"]["compatible"])
+        self.assertFalse(choices["merged-lora.gguf"]["downloadable"])
+        self.assertFalse(choices["adapter_model.safetensors"]["verified_peft_lora"])
+        queries = [parse_qs(url.query) for url in self.urls if url.path == "/api/models"]
+        self.assertTrue(all(q["sort"] == ["likes"] for q in queries))
+        self.assertTrue(any("base_model:adapter:" + BASE in q["filter"] for q in queries))
+
+    def test_facets_and_unrunnable_model_cards_can_be_inspected(self):
+        repo = "fixture/vision-model"
+        self.add_repo(repo, "quantized", {"unet/model.safetensors": b"unet"})
+        self.details[repo]["pipeline_tag"] = "text-to-image"
+        rows = hub.search("", "model", browse_cards=True,
+                          filters={"task": "text-to-image", "library": "diffusers", "license": "mit",
+                                   "language": "fr", "author": "fixture", "sort": "lastModified"})
+        card = next(row for row in rows if row["repo"] == repo)
+        self.assertEqual(card["revision"], REV)
+        self.assertFalse(card["downloadable"])
+        query = parse_qs(next(url.query for url in self.urls if url.path == "/api/models"))
+        self.assertEqual(set(query["filter"]), {"text-to-image", "diffusers", "license:mit", "fr"})
+        self.assertEqual(query["author"], ["fixture"])
+
+    def test_inspector_separates_published_context_and_dense_decode_bound(self):
+        import hub_inspector
+        hardware = {"total_mib": 4096, "device_name": "Fixture GPU"}
+        png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 120, 80)
+        config = json.dumps({"text_config": {"max_position_embeddings": 65536}}).encode()
+        self.add_repo(MODEL, "quantized", {"tiny.Q4_K_M.gguf": gguf("model"), "config.json": config, "sample.png": png})
+        self.details[MODEL]["gguf"].pop("context_length")
+        with patch("finder.snapshot", return_value=hardware), patch.object(hub_inspector, "bandwidth", return_value=512):
+            info = hub_inspector.inspect(MODEL, REV, "tiny.Q4_K_M.gguf")
+        self.assertEqual(info["context_length"], 65536)
+        self.assertEqual(info["quantizations"], ["Q4_K_M"])
+        self.assertTrue(info["preview"].startswith("data:image/png;base64,"))
+        self.assertEqual(info["estimated_tps"], round(512e9 / len(gguf("model")), 1))
+        for arch, size in (("qwen3moe", 100), ("llama", 12 * 1024**3)):
+            self.assertIsNone(hub_inspector.roofline(arch, size, hardware, 512))
+
     def test_verified_download_is_reusable_by_catalog_verification_and_profiles(self):
         identity = self.model()
         model = library.model_by_id(identity)

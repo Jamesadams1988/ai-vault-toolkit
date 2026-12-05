@@ -155,7 +155,12 @@ def _accelerator():
 
 
 def hardware():
-    from library import ROOT
+    from library import download_root
+    root = download_root()
+    try:
+        free = disk_free(download_root(write=True))
+    except ValueError:
+        free = None
 
     result = dict(
         total_mib=None,
@@ -169,8 +174,8 @@ def hardware():
         unified_memory=False,
         device_name="CPU",
         reserve_mib=RESERVE_MIB,
-        disk_free_bytes=disk_free(ROOT),
-        disk_memory_backed=storage_type(ROOT) in ("tmpfs", "ramfs"),
+        disk_free_bytes=free,
+        disk_memory_backed=storage_type(root) in ("tmpfs", "ramfs"),
         architecture=platform.machine(),
     )
     result.update(_accelerator())

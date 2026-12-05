@@ -10,6 +10,7 @@ import tempfile
 
 from asset_transfer import parent_directory, process_asset
 import library
+import storage
 
 
 def converter():
@@ -24,8 +25,8 @@ def converter():
     )
     script = Path(candidate).resolve()
     if not script.is_file() or any(
-        script.is_relative_to(library.ROOT / d) for d in ("models", "adapters")
-    ):
+        script.is_relative_to(r / d) for r in storage.managed_roots() for d in ("models", "adapters")
+    ) or any(script.is_relative_to(e["path"]) for e in storage.config().get("libraries", [])):
         return None
     return script
 
@@ -97,7 +98,7 @@ def convert(weight_path, adapter_config, base_config, read_metadata):
         dirs = ["adapters", "converted"]
         name = asset["sha256"] + ".gguf"
         relative = "/".join(dirs + [name])
-        with parent_directory(library.ROOT, dirs, create=True) as parent:
+        with parent_directory(library.download_root(write=True), dirs, create=True) as parent:
             try:
                 os.link(output, name, dst_dir_fd=parent)
             except FileExistsError:
@@ -105,5 +106,5 @@ def convert(weight_path, adapter_config, base_config, read_metadata):
         # Removing the temporary hard link before recording the stat fingerprint
         # keeps the receipt valid after the private conversion directory is removed.
         output.unlink()
-        process_asset(library.ROOT, relative, asset, record=library.record_asset(relative, asset))
+        process_asset(library.download_root(write=True), relative, asset, record=library.record_asset(relative, asset))
     return relative, asset

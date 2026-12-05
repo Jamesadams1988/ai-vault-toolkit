@@ -12,7 +12,7 @@ Item {
     property bool illuminated: false
     property string headerSymbol: ""
     property string headerAction: ""
-    property int inset: Theme.compact ? 9 : 12
+    property int inset: Theme.compact ? 7 : 9
     property alias content: stack
     default property alias body: stack.data
     signal headerClicked()
@@ -36,7 +36,7 @@ Item {
     ColumnLayout {
         id: stack
         anchors {left:parent.left;right:parent.right;top:parent.top;margins:card.inset}
-        spacing: Theme.compact ? 6 : 9
+        spacing: Theme.compact ? 4 : 6
         RowLayout {
             visible: !!card.title
             Layout.fillWidth: true; spacing: 8

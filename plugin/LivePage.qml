@@ -13,6 +13,22 @@ VaultUi.Scroller {
     readonly property bool wide: availableWidth >= 850
     property string inspected: ""
     readonly property var current: rows.find(r => r.id === inspected) || rows[0] || null
+    property int windowSeconds: 60
+    property var heldSamples: null
+    property var heldEvents: []
+    property double cursorTime: 0
+    readonly property var timeline: heldSamples === null ? vault.history.samples : heldSamples
+    readonly property double newest: timeline.length ? timeline[timeline.length - 1].time : 0
+    readonly property double earliest: timeline.length ? timeline[0].time : 0
+    readonly property double windowEnd: heldSamples === null ? newest : cursorTime
+    readonly property var visibleSamples: timeline.filter(s => s.time <= windowEnd && s.time >= windowEnd - windowSeconds * 1000)
+    readonly property var visibleEvents: (heldSamples === null ? vault.history.events : heldEvents).filter(e => e.time <= windowEnd && e.time >= windowEnd - windowSeconds * 1000)
+    function pauseHistory() {
+        if (heldSamples !== null || !timeline.length) return
+        cursorTime = newest
+        heldEvents = vault.history.events.slice()
+        heldSamples = vault.history.samples.slice()
+    }
     function definition(id) {
         return (vault.inventory.models || []).find(r => r.id === id) || {};
     }
@@ -40,7 +56,7 @@ VaultUi.Scroller {
             }
         ] : [];
         const seen = new Set();
-        for (const sample of vault.history.samples) {
+        for (const sample of visibleSamples) {
             for (const key of Object.keys(sample.sources)) {
                 if (seen.has(key) || typeof sample[field][key] !== "number")
                     continue;
@@ -61,174 +77,41 @@ VaultUi.Scroller {
     ColumnLayout {
         width: page.availableWidth
         spacing: 8
-        GridLayout {
+        Flow {
             Layout.fillWidth: true
-            columns: page.availableWidth >= 1090 ? 5 : page.availableWidth >= 660 ? 4 : 2
-            columnSpacing: 7
-            rowSpacing: 5
-            ColumnLayout {
-                Layout.columnSpan: parent.columns === 5 ? 1 : parent.columns
+            spacing: 5
+            VaultUi.Heading { text: "Live"; font.pixelSize: 20; rightPadding: 12 }
+            Repeater {
+                model: [60, 300, 900, 1800]
+                VaultUi.Action {
+                    required property int modelData
+                    text: modelData / 60 + " min"; selected: page.windowSeconds === modelData
+                    onClicked: page.windowSeconds = modelData
+                }
+            }
+            VaultUi.Action {
+                text: page.heldSamples === null ? "Pause charts" : "Resume live"
+                enabled: page.timeline.length > 0
+                onClicked: { if (page.heldSamples === null) page.pauseHistory(); else page.heldSamples = null }
+            }
+        }
+        RowLayout {
+            visible: page.heldSamples !== null
+            Layout.fillWidth: true
+            VaultUi.Label { text: "Rewind" }
+            Controls.Slider {
                 Layout.fillWidth: true
-                Layout.preferredWidth: parent.columns === 5 ? 320 : 1
-                spacing: 1
-                VaultUi.Heading {
-                    text: "See your models at work."
-                    font.pixelSize: page.wide ? 24 : 21
-                }
-                VaultUi.Hint {
-                    text: page.vault.statusError ? "Monitoring paused · last successful reading" : "Live performance, memory, and activity for your local models."
-                    font.pixelSize: 12
-                    Layout.fillWidth: true
-                }
+                Accessible.name: "Chart history time"
+                from: page.earliest; to: Math.max(from + 1, page.newest); value: page.cursorTime
+                onMoved: page.cursorTime = value
             }
-            CapacityMetric {
-                label: "GPU"
-                detail: "Measured activity"
-                symbol: "memory"
-                value: typeof page.hw.utilization === "number" ? page.hw.utilization + "%" : "Unavailable"
-                tint: Theme.amber
-            }
-            CapacityMetric {
-                label: "in use"
-                detail: "Measured " + page.vault.poolTitle() + " memory"
-                symbol: "capacity"
-                value: vault.formatMemory(page.cap.used_mib)
-                tint: Theme.cyan
-            }
-            CapacityMetric {
-                label: "budgets"
-                detail: "Model memory reserved"
-                symbol: "capacity"
-                value: vault.formatMemory(page.cap.budget_mib)
-                tint: Theme.violet
-            }
-            CapacityMetric {
-                label: "available"
-                detail: "For another model"
-                symbol: "memory"
-                value: vault.formatMemory(page.cap.available_mib)
-                tint: Theme.cyan
-            }
+            VaultUi.Label { text: Qt.formatTime(new Date(page.windowEnd), "hh:mm:ss") }
         }
         GridLayout {
             Layout.fillWidth: true
             columns: page.wide ? 2 : 1
             rowSpacing: 7
             columnSpacing: 8
-            Item {
-                Layout.fillWidth: true
-                Layout.preferredWidth: page.wide ? 345 : 1
-                Layout.maximumWidth: page.wide ? 386 : 9999
-                Layout.alignment: Qt.AlignTop
-                implicitHeight: capacityContent.implicitHeight + 20
-                Surface {
-                    anchors.fill: parent
-                    neutral: true
-                    radius: 8
-                }
-                ColumnLayout {
-                    id: capacityContent
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-                        top: parent.top
-                        margins: 10
-                    }
-                    spacing: 6
-                    RowLayout {
-                        Layout.fillWidth: true
-                        VaultUi.Section {
-                            text: (vault.poolTitle() + " capacity").toUpperCase() + "  —  " + String(page.hw.device_name || "Unknown").replace(/^NVIDIA GeForce /, "")
-                            Layout.fillWidth: true
-                            maximumLineCount: 1
-                            elide: Text.ElideRight
-                        }
-                        VaultUi.Hint {
-                            text: vault.formatMemory(page.cap.total_mib) + " total"
-                            font.pixelSize: 11
-                        }
-                    }
-                    CapacityGauge {
-                        vault: page.vault
-                        Layout.fillWidth: true
-                        compact: !page.wide
-                        showLegend: false
-                        callouts: page.wide
-                        cylinderHeight: Theme.compact ? 248 : 315
-                        onInspect: (modelId, instanceId) => page.inspected = instanceId || (page.rows.find(r => r.model === modelId) || {}).id || ""
-                    }
-                    VaultUi.Rule {}
-                    Repeater {
-                        model: page.cap.bands || []
-                        RowLayout {
-                            required property var modelData
-                            Layout.fillWidth: true
-                            Rectangle {
-                                width: 16
-                                height: 9
-                                radius: 2
-                                color: vault.modelColor(modelData.model)
-                            }
-                            VaultUi.Hint {
-                                text: page.name(modelData.model) + " · budget"
-                                Layout.fillWidth: true
-                                maximumLineCount: 1
-                                elide: Text.ElideRight
-                                color: Theme.text
-                            }
-                            VaultUi.Label {
-                                text: vault.formatMemory(modelData.mib)
-                                font.pixelSize: 12
-                            }
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        NavGlyph {
-                            symbol: "protected"
-                            ink: Theme.muted
-                            implicitHeight: 15
-                            implicitWidth: 16
-                        }
-                        VaultUi.Hint {
-                            text: "Protected headroom"
-                            Layout.fillWidth: true
-                        }
-                        VaultUi.Label {
-                            text: vault.formatMemory(page.cap.reserve_mib)
-                            font.pixelSize: 12
-                        }
-                    }
-                    VaultUi.Rule {}
-                    ModelUi.Fact {
-                        label: "Model budgets"
-                        value: vault.formatMemory(page.cap.budget_mib)
-                    }
-                    Item {
-                        Layout.fillWidth: true
-                        implicitHeight: 32
-                        Surface {
-                            anchors.fill: parent
-                            tint: Theme.cyan
-                            emphasis: .7
-                            radius: 5
-                        }
-                        Row {
-                            x: 10
-                            spacing: 7
-                            anchors.verticalCenter: parent.verticalCenter
-                            NavGlyph {
-                                symbol: "memory"
-                                ink: Theme.cyan
-                            }
-                            VaultUi.Label {
-                                text: vault.formatMemory(page.cap.available_mib) + " available"
-                                font.bold: true
-                            }
-                        }
-                    }
-                }
-            }
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 800
@@ -252,6 +135,19 @@ VaultUi.Scroller {
                     }
                 }
             }
+            CapacityCard {
+                Layout.fillWidth: true
+                Layout.preferredWidth: page.wide ? 286 : 1
+                Layout.maximumWidth: page.wide ? 320 : 9999
+                Layout.alignment: Qt.AlignTop
+                title: vault.poolTitle() + " capacity"
+                VaultUi.Label { Layout.fillWidth: true; text: page.hw.device_name || "Device unreported"; wrapMode: Text.WrapAnywhere }
+                CapacityGauge {
+                    vault: page.vault; Layout.fillWidth: true; showLegend: true
+                    cylinderHeight: page.wide ? 280 : 180
+                    onInspect: (modelId, instanceId) => page.inspected = instanceId || (page.rows.find(r => r.model === modelId) || {}).id || ""
+                }
+            }
         }
     }
     Component {
@@ -261,8 +157,11 @@ VaultUi.Scroller {
             unit: "GB"
             memory: true
             stale: !!vault.statusError
-            samples: vault.history.samples
-            events: vault.history.events
+            samples: page.visibleSamples
+            windowSeconds: page.windowSeconds
+            windowEnd: page.windowEnd
+            paused: page.heldSamples !== null
+            events: page.visibleEvents
             series: page.series("observed")
         }
     }
@@ -272,7 +171,10 @@ VaultUi.Scroller {
             title: "Decode speed"
             unit: "tok/s"
             stale: !!vault.statusError
-            samples: vault.history.samples
+            samples: page.visibleSamples
+            windowSeconds: page.windowSeconds
+            windowEnd: page.windowEnd
+            paused: page.heldSamples !== null
             series: page.series("rates")
             emptyText: "Decode speed is unmeasured"
         }
@@ -302,7 +204,7 @@ VaultUi.Scroller {
                         readonly property bool selected: !!page.current && modelData.id === page.current.id
                         readonly property var usage: modelData.usage || {}
                         Layout.fillWidth: true
-                        implicitHeight: Theme.compact ? 41 : 46
+                        implicitHeight: Math.max(38, contentItem.implicitHeight + 8)
                         text: page.name(modelData.model)
                         Accessible.name: "Inspect " + modelData.id
                         onClicked: page.inspected = modelData.id
@@ -326,15 +228,13 @@ VaultUi.Scroller {
                                     font.bold: true
                                     font.pixelSize: 14
                                     Layout.fillWidth: true
-                                    maximumLineCount: 1
-                                    elide: Text.ElideRight
+                                    wrapMode: Text.WrapAnywhere
                                 }
                                 VaultUi.Hint {
                                     text: row.modelData.id
                                     font.pixelSize: 10
                                     Layout.fillWidth: true
-                                    maximumLineCount: 1
-                                    elide: Text.ElideRight
+                                    wrapMode: Text.WrapAnywhere
                                 }
                             }
                             ModelUi.Chip {
@@ -395,8 +295,7 @@ VaultUi.Scroller {
                                 font.pixelSize: 16
                                 font.bold: true
                                 Layout.fillWidth: true
-                                maximumLineCount: 1
-                                elide: Text.ElideRight
+                                wrapMode: Text.WrapAnywhere
                             }
                             VaultUi.Hint {
                                 text: detail.record.id || ""
@@ -446,7 +345,7 @@ VaultUi.Scroller {
                         Layout.fillWidth: true
                         spacing: 4
                         VaultUi.Action {
-                            text: "Open app"
+                            text: Format.openLabel(detail.record.harness)
                             visible: !!page.current && !!page.current.harness && page.current.ready
                             primary: true
                             enabled: !vault.working
@@ -492,7 +391,7 @@ VaultUi.Scroller {
                         font.pixelSize: 16
                     }
                     VaultUi.Hint {
-                        text: "Last 5 minutes"
+                        text: page.windowSeconds / 60 + " min"
                         font.pixelSize: 11
                     }
                 }
@@ -504,7 +403,7 @@ VaultUi.Scroller {
                     Layout.fillWidth: true
                     spacing: 8
                     Repeater {
-                        model: vault.history.events.slice(0, Math.max(1, Math.min(5, Math.floor(timeline.width / 125)))).reverse()
+                        model: page.visibleEvents.slice(0, Math.max(1, Math.min(5, Math.floor(timeline.width / 125)))).reverse()
                         RowLayout {
                             required property var modelData
                             width: Math.min(timeline.width, Math.max(110, Math.floor(timeline.width / Math.max(1, Math.min(5, Math.floor(timeline.width / 125)))) - 10))

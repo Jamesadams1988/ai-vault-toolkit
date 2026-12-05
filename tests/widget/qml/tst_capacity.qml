@@ -19,6 +19,7 @@ Item {
         property var appearance: ({display: "cylinder", labels: true})
         property string previewId: ""
         property string previewEngine: ""
+        property string previewProfile: ""
         property var previewData: ({})
         property bool previewBusy: false
         property bool working: false
@@ -34,6 +35,7 @@ Item {
         function go(id) {}
         function act(args, text) {}
         function previewModel(id, engine, profile) {
+            previewProfile = profile || ""
             previews++
             previewId = id; previewEngine = engine
             previewData = {state: response, pool: "gpu", limiting_pool: "gpu", required_mib: response === "fits" ? 4096 : 8192,
@@ -54,6 +56,26 @@ Item {
             windowArea.width = 1180
             page.contentItem.contentY = 0
             wait(40)
+        }
+        function test_click_model_and_choose_measured_recipe() {
+            const original = fake.inventory
+            const model = Object.assign({}, original.models[0], {name:"A very long model name with a descriptive media family and variant suffix", kind:"text", load_profiles:[
+                {engine:"llama", profile:{id:"small", sessions:1, context:4096, mean_decode_tps:64.3}, preview:{required_mib:2048}},
+                {engine:"llama", profile:{id:"parallel", sessions:3, context:8192, aggregate_tps:109}, preview:{required_mib:4096}}]})
+            fake.inventory = Object.assign({}, original, {models:[model]})
+            const row = findChild(page, "capacityModel-test")
+            waitForItemPolished(page.contentItem.contentItem)
+            mouseClick(row)
+            tryCompare(fake, "previewId", "test")
+            tryVerify(() => !!findChild(page, "recipeChoice-llama-parallel"))
+            const choice = findChild(page, "recipeChoice-llama-parallel")
+            mouseClick(choice)
+            tryCompare(fake, "previewProfile", "parallel")
+            compare(Format.measuredSpeed(model.load_profiles[0].profile), (64.3).toLocaleString(Qt.locale(),"f",1)+" tok/s tested")
+            compare(Format.measuredSpeed(model.load_profiles[1].profile), (109).toLocaleString(Qt.locale(),"f",1)+" tok/s total tested")
+            mouseClick(findChild(page, "capacityLoad"))
+            compare(fake.loads,1)
+            fake.inventory = original
         }
         function test_drag_preview_and_load() {
             const row = findChild(page, "capacityModel-test")
@@ -90,7 +112,7 @@ Item {
             compare(inspected.count, 1)
             fake.appearance = {display: "bar", labels: true}
             waitForRendering(drawing)
-            mouseClick(drawing, drawing.width * 0.3, drawing.height / 2)
+            mouseClick(drawing, drawing.width / 2, drawing.height * .76)
             compare(inspected.count, 2)
             compare(inspected.signalArguments[1][0], "one")
             fake.appearance = {display: "cylinder", labels: true}
@@ -144,6 +166,12 @@ Item {
             const preview = findChild(page, "capacityPreview")
             verify(preview.conflict); compare(preview.deficit, 2048)
             verify(!findChild(page, "capacityLoad").visible)
+            const review = findChild(page, "reviewCapacityConflict")
+            verify(review.visible)
+            waitForItemPolished(page.contentItem.contentItem)
+            waitForRendering(review)
+            mouseClick(review)
+            tryCompare(preview, "showingConflict", true)
             verify(findChild(page, "reviewUnloads").visible)
             fake.response = "unknown"; fake.previewModel("test", "auto")
             verify(!preview.conflict && !preview.fits)
