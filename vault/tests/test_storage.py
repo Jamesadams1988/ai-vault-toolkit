@@ -50,6 +50,17 @@ class StorageTests(unittest.TestCase):
         ):
             stack.enter_context(patch.object(library, name, return_value=value))
 
+    def test_loose_models_group_by_declared_task_and_architecture(self):
+        members = {"models/weights.safetensors": 30}
+        directory = self.folder / "loose"
+        (directory / "models").mkdir(parents=True)
+        cfg = directory / "models/config.json"
+        cfg.write_text('{"architectures":["AcmeForCausalLM"]}')
+        self.assertEqual(storage.local_task(directory, members), "text-generation")
+        (directory / "models/README.md").write_text("---\npipeline_tag: text-to-video\n---\nModel card")
+        self.assertEqual(storage.local_task(directory, members), "text-to-video")
+        self.assertIsNone(storage.local_task(directory / "empty", members))
+
     def import_archive(self):
         self.target.with_name("test.gguf.verified.json").write_text(
             json.dumps(dict(self.asset, mtime_ns=self.target.stat().st_mtime_ns))

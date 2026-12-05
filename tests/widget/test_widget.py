@@ -110,12 +110,11 @@ class WidgetTest(unittest.TestCase):
         self.until(lambda s: any(w["name"] == "Voice desk" for w in s["workspaces"]))
         self.click("Unload")
         self.until(lambda s: s["instances"] == 0)
-        self.click("Restore")
+        self.click("Launch workspace")
         self.until(lambda s: s["instances"] == 1)
         self.click("Remove")
         self.click("Confirm removal")
         self.until(lambda s: not s["workspaces"])
-        self.click("Live")
         self.until(lambda s: s["samples"] >= 2 and any("loaded" in e["message"] for e in s["events"]))
         self.click("Pause charts")
         self.click("15 min")
@@ -147,11 +146,55 @@ class WidgetTest(unittest.TestCase):
         self.click("Shown")
         self.until(lambda s: len(s["appearance"]["widgets"]) == 3)
         self.click("Reset appearance")
-        self.until(lambda s: s["appearance"]["display"] == "pillar" and len(s["appearance"]["widgets"]) == 4)
+        self.until(lambda s: s["appearance"]["display"] == "cylinder" and len(s["appearance"]["widgets"]) == 4)
         self.click("Compact")
         self.until(lambda s: s["compact"])
         self.click("Inspect")
-        self.until(lambda s: s["page"] == "live" and not s["compact"])
+        self.until(lambda s: s["page"] == "capacity" and not s["compact"])
+
+    def test_harness_browser_and_desktop_default(self):
+        self.click("Settings")
+        self.click("Harnesses")
+        self.click("Ollama")
+        self.click("Install Ollama")
+        self.until(lambda s: s["message"] == "install-harness completed")
+        self.click("Installed only")
+        self.assertFalse(self.ipc("click", "Ollama"))
+        self.click("All harnesses")
+        self.click("Search harnesses")
+        self.type_query("olla")
+        self.click("Ollama")
+        self.assertFalse(self.ipc("click", "llama.cpp"))
+        self.click("Default LLM")
+        self.click("Use Omarchy default")
+        self.until(lambda s: s["advisor"].get("source") == "omarchy")
+        self.click("Turn off")
+        self.until(lambda s: not s["advisor"])
+
+    def test_arrange_capacity_columns(self):
+        self.click("Unlock layout")
+        self.click("Move Memory capacity earlier")
+        self.until(lambda s: s["appearance"].get("orders", {}).get("capacity.columns") ==
+                   ["Model shelf", "Memory capacity", "Instances and recipes"])
+        self.assertTrue(self.ipc("dragPane", "Memory capacity", "Model shelf"))
+        self.until(lambda s: s["appearance"]["orders"]["capacity.columns"][0] == "Memory capacity")
+        self.click("Lock layout")
+        self.assertFalse(self.ipc("click", "Move Memory capacity earlier"))
+
+    def test_saved_workspace_card_order(self):
+        state = Path(self.env["XDG_RUNTIME_DIR"]) / "model-state.json"
+        record = {"id":"fixture-service", "model":"sample", "engine":"llama", "profile":"default"}
+        state.write_text(json.dumps({"workspaces":[{"name":"Voice", "instances":[record]},
+                                                     {"name":"Code", "instances":[record]}]}))
+        self.until(lambda s: len(s["workspaces"]) == 2)
+        self.click("Move Code up")
+        self.until(lambda s: [w["name"] for w in s["workspaces"]] == ["Code", "Voice"])
+        self.click("Move Code down")
+        self.until(lambda s: s["workspaces"][0]["name"] == "Voice")
+        self.click("Open workspace")
+        self.click("Launch workspace")
+        self.until(lambda s: s["instances"] == 1)
+        self.click("Close details")
 
     def test_return_from_model_detail(self):
         self.click("My models")
@@ -160,7 +203,7 @@ class WidgetTest(unittest.TestCase):
         self.click("View launch recipes")
         self.until(lambda s: s["page"] == "capacity" and s["previewId"] == "sample")
         self.click("Model details")
-        self.click("←  Back to Capacity")
+        self.click("←  Back to Live & capacity")
         self.until(lambda s: s["page"] == "capacity" and s["previewId"] == "sample")
 
     def test_enable_local_gguf(self):
@@ -171,6 +214,8 @@ class WidgetTest(unittest.TestCase):
         self.click("Enable in Vault")
         self.until(lambda s: any(e["available"] for e in s["options"].get("engines", [])))
         self.click("Auto optimize")
+        self.until(lambda s: s["optimization"].get("status") == "planning" and not s["busy"])
+        self.click("Start comparison")
         self.until(lambda s: s["optimization"].get("stage") == "Finished")
 
     def test_fit_conflict_and_unknown(self):
@@ -191,6 +236,58 @@ class WidgetTest(unittest.TestCase):
                 self.click("Configure or optimize")
                 self.until(lambda s: s["page"] == "library")
 
+    def test_reorder_model_and_find_panes(self):
+        def is_before(first, second):
+            a, b = self.ipc("panePosition", first), self.ipc("panePosition", second)
+            return a is not None and b is not None and a[0] < b[0]
+        self.click("My models")
+        self.click("Unlock layout")
+        self.wait(lambda: is_before("Models", "Inspector"))
+        self.click("Move Inspector earlier")
+        self.wait(lambda: is_before("Inspector", "Models"))
+        self.click("Lock layout")
+        self.click("Find")
+        self.click("Search")
+        self.click("Inspect")
+        self.click("Unlock layout")
+        self.click("Move Matches later")
+        self.wait(lambda: is_before("Model inspection", "Matches"))
+        self.click("Lock layout")
+        # A fresh process reads the saved arrangement from this temporary desktop.
+        subprocess.run(["qs", "-p", self.shell, "kill"], env=self.env, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.launch(["qs", "-p", self.shell])
+        self.click("My models")
+        self.click("Unlock layout")
+        self.wait(lambda: is_before("Inspector", "Models"))
+        self.click("Move Models earlier")
+        self.wait(lambda: is_before("Models", "Inspector"))
+
+    def test_choose_multiple_tasks(self):
+        self.click("Find")
+        self.click("Choose tasks")
+        self.click("Text generation")
+        self.click("Text to video")
+        self.click("Apply tasks")
+        self.until(lambda s: s["findFilters"].get("task") == "text-generation,text-to-video")
+        self.click("2 tasks  ▾")
+        self.click("All tasks")
+        self.click("Apply tasks")
+        self.until(lambda s: not s["findFilters"].get("task"))
+
+    def test_local_task_groups(self):
+        state = Path(self.env["XDG_RUNTIME_DIR"]) / "model-state.json"
+        state.write_text(json.dumps({"mixed_tasks":True}))
+        self.click("My models")
+        self.click("Text to video")
+        self.assertTrue(self.ipc("click", "Use model"))
+        self.click("←  Back to My models")
+        self.click("Text to video")
+        self.click("Search downloaded models")
+        self.type_query("sample")
+        self.click("Use model")
+        self.click("←  Back to My models")
+
     def test_hub_filters(self):
         self.click("Find")
         self.click("Most downloaded  ▾")
@@ -200,6 +297,8 @@ class WidgetTest(unittest.TestCase):
         self.click("Filters")
         self.click("All libraries  ▾")
         self.click("GGUF")
+        self.click("Apply filters")
+        self.until(lambda s: s["findFilters"].get("library") == "gguf")
         self.click("Inspect")
         self.click("LoRA adapters")
         self.until(lambda s: s["page"] == "addons" and s["addons"] == 1)
@@ -240,6 +339,8 @@ class WidgetTest(unittest.TestCase):
         self.until(lambda s: s["page"] == "library" and s["message"] == "download completed")
         self.click("Use model")
         self.click("Auto optimize")
+        self.until(lambda s: s["optimization"].get("status") == "planning" and not s["busy"])
+        self.click("Start comparison")
         self.until(lambda s: s["page"] == "optimization" and s["optimization"].get("stage") == "Finished")
         self.click("Back")
         self.until(lambda s: s["options"]["engines"][0]["optimized"])

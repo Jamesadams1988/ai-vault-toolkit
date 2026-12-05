@@ -10,23 +10,34 @@ VaultUi.Scroller {
     signal inspectInstance(string instanceId)
     readonly property var cap: vault.inventory.capacity || ({})
     readonly property var hardware: vault.inventory.hardware || ({})
-    readonly property var saved: vault.inventory.workspaces || []
     readonly property string pool: cap.pool === "shared" ? "Shared memory" : cap.pool === "host" ? "System RAM" :
                                    cap.pool === "gpu" ? "GPU memory" : "Memory"
     readonly property bool resolving: previewCard.showingConflict && previewCard.conflict && !dragging
     readonly property bool wide: availableWidth >= 1000
-    readonly property int diagramHeight: Math.max(218,Math.min(329, height - (Theme.compact ? 225 : 255)))
-    property bool searching: true
-    property bool editingWorkspace: false
-    readonly property var matchingWorkspace: saved.find(workspace => {
-        const rows = workspace.instances || []
-        return rows.length > 0 && rows.length === vault.runningModels.length && rows.every(r =>
-            vault.runningModels.some(i => i.model === r.model && i.id === r.id && (!r.profile || typeof r.profile !== "string" || (i.profile || {}).id === r.profile)))
-    }) || null
-    readonly property bool showEditor: editingWorkspace || !saved.length
+    property string inspected: ""
+    onInspectedChanged: if (inspected) Qt.callLater(scrollInspection)
+    function scrollToItem(item) {
+        const view = page.contentItem
+        if (!item || !view || typeof view.contentY !== "number") return
+        const top = item.mapToItem(body, 0, 0).y
+        const currentY = view.contentY - view.originY
+        if (top < currentY || top + Math.min(item.height, view.height) > currentY + view.height)
+            view.contentY = view.originY + Math.max(0, Math.min(top - 6, view.contentHeight - view.height))
+    }
+    function scrollInspection() {
+        for (let i = 0; i < runningRows.count; i++) {
+            const item = runningRows.itemAt(i)
+            if (item && item.record.id === page.inspected) { page.scrollToItem(item); return }
+        }
+    }
     property bool dragging: false
-    property string pendingDelete: ""
     property string filter: ""
+    property var runningIds: []
+    function syncRunning() {
+        const ids = vault.runningModels.map(r => r.id)
+        if (JSON.stringify(ids) !== JSON.stringify(runningIds)) runningIds = ids
+        if (inspected && !ids.includes(inspected)) inspected = ""
+    }
     property var shelf: []
     property string shelfKey: ""
 
@@ -49,22 +60,29 @@ VaultUi.Scroller {
         const view = page.contentItem
         if (!previewCard.visible || !view || typeof view.contentY !== "number") return
         const top = previewCard.mapToItem(body, 0, 0).y
-        if (board.columns === 1) view.contentY = view.originY + Math.max(0, Math.min(top - 6, view.contentHeight - view.height))
+        if (board.columns === 1 || top >= view.contentY + view.height - 45) page.scrollToItem(previewCard)
     }
     Connections {
         target: page.vault
-        function onInventoryChanged() { page.syncShelf() }
+        function onInventoryChanged() { page.syncShelf(); page.syncRunning() }
         function onPreviewIdChanged() {
             if (vault.previewId && !page.dragging) Qt.callLater(page.scrollPreview)
         }
     }
-    Component.onCompleted: syncShelf()
+    Component.onCompleted: { syncShelf(); syncRunning() }
     onDraggingChanged: if (!dragging) syncShelf()
 
     ColumnLayout {
         id: body
         width: page.availableWidth
-        spacing: Theme.compact ? 8 : 12
+        spacing: Theme.compact ? 6 : 8
+        LivePage {
+            id: telemetry
+            visible: !page.resolving && (showMemory || showSpeed)
+            vault: page.vault
+            inspected: page.inspected
+            Layout.fillWidth: true
+        }
         CapacityConflict {
             visible: page.resolving
             stateCard: previewCard
@@ -99,7 +117,7 @@ VaultUi.Scroller {
                 ListView {
                     id: localRows
                     Layout.fillWidth: true
-                    implicitHeight: Math.min(contentHeight, board.columns === 1 ? 208 : Math.max(280, page.height - 104))
+                    implicitHeight: Math.min(contentHeight, board.columns === 1 ? 208 : Math.max(268, page.height - telemetry.height - 114))
                     visible: count > 0
                     clip: true
                     spacing: 3
@@ -180,80 +198,72 @@ VaultUi.Scroller {
                 }
             }
             ColumnLayout {
+                id: centerColumn
                 Layout.fillWidth: true; Layout.preferredWidth: 44; Layout.alignment: Qt.AlignTop
                 spacing: 9
-                CapacityPreview {
-                    id: previewCard
-                    objectName: "capacityPreview"
-                    vault: page.vault
-                    Layout.fillWidth: true
+                ColumnLayout {
+                    id: recipeArea; Layout.fillWidth: true; spacing: 0
+                    CapacityPreview {
+                        id: previewCard
+                        objectName: "capacityPreview"
+                        vault: page.vault
+                        Layout.fillWidth: true
+                    }
+                    CapacityCard {
+                        id: emptyRecipe
+                        visible: !vault.previewId
+                        Layout.fillWidth: true; title: "Launch a model"; icon: "memory"
+                        VaultUi.Hint { Layout.fillWidth: true; text: "Select a model to see its recipes and add a running instance." }
+                    }
                 }
                 CapacityCard {
-                    visible: !vault.previewId
-                    Layout.fillWidth: true; title: "Launch a model"; icon: "memory"
-                    VaultUi.Hint { Layout.fillWidth: true; text: "Select a model to see its recipes and add a running instance." }
-                }
-                CapacityCard {
+                    id: runningCard
                     Layout.fillWidth: true; title: "Running instances"; icon: "live"
-                    VaultUi.Hint {visible:!vault.runningModels.length;text:"No active instances.";Layout.fillWidth:true}
+                    subtitle: vault.runningModels.length ? String(vault.runningModels.length) : ""
+                    VaultUi.Hint {visible: !vault.runningModels.length; text: "No active instances."; Layout.fillWidth: true}
                     Repeater {
-                        model:vault.runningModels
-                        CapacityRun {
-                            required property var modelData
-                            vault:page.vault;entry:modelData;name:page.modelName(modelData.model)
-                            kind:((page.vault.inventory.models || []).find(m=>m.id===modelData.model) || {}).kind || ""
-                        }
-                    }
-                }
-                CapacityCard {
-                    Layout.fillWidth:true; title:page.matchingWorkspace?"Current workspace":"Saved workspaces";icon:"addons"
-                    RowLayout {
-                        visible:!!page.saved.length && !page.showEditor;Layout.fillWidth:true;spacing:9
-                        Rectangle {implicitWidth:3;Layout.fillHeight:true;color:Theme.violet;radius:2}
+                        id: runningRows
+                        model: page.runningIds
                         ColumnLayout {
-                            Layout.fillWidth:true;spacing:4
-                            readonly property var group:page.matchingWorkspace || page.saved[0] || {}
-                            VaultUi.Label {text:parent.group.name || "";font.bold:true;font.pixelSize:19;Layout.fillWidth:true}
-                            VaultUi.Hint {text:(parent.group.instances || []).map(r=>page.modelName(r.model)).join(" + ");Layout.fillWidth:true;wrapMode:Text.Wrap}
-                        }
-                        ColumnLayout {
-                            VaultUi.Action {text:"Save workspace";selected:true;onClicked:{page.editingWorkspace=true;workspaceName.forceActiveFocus()}}
-                            VaultUi.Action {text:"Manage";onClicked:page.editingWorkspace=true}
-                        }
-                    }
-                    RowLayout {
-                        visible:page.showEditor; Layout.fillWidth:true
-                        VaultUi.Search {
-                            id:workspaceName;Layout.fillWidth:true;Layout.minimumWidth:0
-                            placeholderText:"Workspace name";Accessible.name:placeholderText;maximumLength:64
-                            onAccepted:if(saveButton.enabled) saveButton.clicked()
-                        }
-                        VaultUi.Action {
-                            id:saveButton
-                            text:page.saved.some(group=>group.name===workspaceName.text.trim())?"Update workspace":"Save workspace"
-                            enabled:!!workspaceName.text.trim() && vault.runningModels.length>0 && !vault.working
-                            onClicked:{page.editingWorkspace=true;vault.act(["workspace","save","--",workspaceName.text.trim()],"Saving workspace…")}
-                        }
-                    }
-                    Repeater {
-                        model:page.showEditor?page.saved:[]
-                        ColumnLayout {
-                            required property var modelData
-                            readonly property var group:modelData
-                            Layout.fillWidth:true;spacing:4
-                            VaultUi.Section {text:group.name;Layout.fillWidth:true}
-                            VaultUi.Hint {text:(group.instances || []).map(r=>page.modelName(r.model)).join(" + ");Layout.fillWidth:true}
-                            Flow {
-                                Layout.fillWidth:true;spacing:5
-                                VaultUi.Action {text:"Restore";enabled:!vault.working;onClicked:vault.act(["workspace","restore","--",group.name],"Restoring workspace…")}
+                            id: runItem
+                            required property string modelData
+                            readonly property var record: vault.runningModels.find(r => r.id === modelData) || {}
+                            readonly property var usage: record.usage || {}
+                            readonly property bool expanded: page.inspected === modelData
+                            Layout.fillWidth: true; spacing: 2
+                            CapacityRun {
+                                vault: page.vault; entry: runItem.record; name: page.modelName(runItem.record.model)
+                                kind: ((page.vault.inventory.models || []).find(m => m.id === runItem.record.model) || {}).kind || ""
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
                                 VaultUi.Action {
-                                    text:page.pendingDelete===group.name?"Confirm removal":"Remove";enabled:!vault.working
-                                    onClicked:{if(page.pendingDelete===group.name){vault.act(["workspace","delete","--",group.name],"Removing workspace…");page.pendingDelete=""}else page.pendingDelete=group.name}
+                                    text: runItem.expanded ? "Close inspection" : "Inspect"; quiet: true; implicitHeight: 23
+                                    onClicked: page.inspected = runItem.expanded ? "" : runItem.modelData
                                 }
-                                VaultUi.Action {text:"Done";quiet:true;onClicked:page.editingWorkspace=false}
+                                VaultUi.Hint {
+                                    Layout.fillWidth: true; visible: Theme.prefs.widgets.includes("instances")
+                                    text: [typeof runItem.usage.active_requests === "number" ? runItem.usage.active_requests + " active" : "",
+                                        typeof runItem.usage.queued_requests === "number" ? runItem.usage.queued_requests + " queued" : ""].filter(Boolean).join("  ·  ")
+                                }
+                            }
+                            VaultUi.Hint {
+                                Layout.fillWidth: true; visible: runItem.expanded
+                                text: ["Observed memory  " + vault.formatMemory(runItem.record.observed_mib),
+                                    "Observed speed  " + (typeof runItem.usage.decode_tps === "number" ? Format.number(runItem.usage.decode_tps, "tok/s", 1) : "Unmeasured"),
+                                    runItem.record.profile?.id].filter(Boolean).join("  ·  ")
+                            }
+                            VaultUi.Action {
+                                visible: runItem.expanded; text: "Model details"; implicitHeight: 25
+                                onClicked: vault.manage(runItem.record.model)
                             }
                         }
                     }
+                }
+                WorkspaceCards { id: workspaceCard; vault: page.vault; Layout.fillWidth: true }
+                PaneOrder {
+                    scope: "capacity.actions"; panes: [recipeArea,runningCard,workspaceCard]
+                    titles: ["Launch recipe","Running instances","Workspaces"]
                 }
             }
             CapacityCard {
@@ -271,10 +281,10 @@ VaultUi.Scroller {
                 CapacityGauge {
                     id: diagram; vault: page.vault
                     Layout.fillWidth:true;showLegend:true
-                    cylinderHeight: Math.min(242, page.diagramHeight)
+                    cylinderHeight: Math.max(232, Math.min(405, page.height - telemetry.height - 210))
                     preview: vault.previewId ? vault.previewData : null
                     onInspect: (modelId, instanceId) => {
-                        if (instanceId) page.inspectInstance(instanceId)
+                        if (instanceId) { page.inspected = instanceId; page.inspectInstance(instanceId); Qt.callLater(page.scrollInspection) }
                         else vault.manage(modelId)
                     }
                 }
@@ -305,52 +315,36 @@ VaultUi.Scroller {
                     }
                 }
             }
+            PaneOrder {
+                scope: "capacity.columns"; panes: [modelsCard, centerColumn, gaugeCard]
+                titles: ["Model shelf","Instances and recipes","Memory capacity"]
+            }
         }
         CapacityCard {
-            id:activityCard
-            Layout.fillWidth:true
-            readonly property var activeRows:vault.runningModels.filter(i=>(i.usage || {}).active_requests>0).slice(0,2)
-            readonly property var events:vault.history ? vault.history.events : []
-            visible:!page.resolving && (activeRows.length>0 || events.length>0)
-            GridLayout {
-                id:activityGrid
-                Layout.fillWidth:true
-                columns:body.width>=680?3:1
-                columnSpacing:16;rowSpacing:6
-                RowLayout {
-                    NavGlyph {symbol:"live";ink:Theme.amber;implicitWidth:23;implicitHeight:23}
-                    VaultUi.Section {text:"Recent activity";font.pixelSize:17;font.weight:Font.Bold}
-                }
+            id: timelineCard
+            visible: !page.resolving && Theme.prefs.widgets.includes("events")
+            Layout.fillWidth: true
+            title: "Event timeline"; icon: "live"
+            subtitle: telemetry.heldSamples !== null ? "Paused" : "Last " + telemetry.windowSeconds / 60 + " min"
+            VaultUi.Hint {
+                visible: !telemetry.visibleEvents.length
+                text: "No events in this window."
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 10
                 Repeater {
-                    model:activityCard.activeRows || []
-                    Item {
+                    model: telemetry.visibleEvents.slice(0, 5)
+                    VaultUi.Hint {
                         required property var modelData
-                        Layout.fillWidth:true;Layout.preferredWidth:1;implicitHeight: Math.max(42, activityText.implicitHeight + 14)
-                        Surface {anchors.fill:parent;neutral:true;radius:7}
-                        RowLayout {
-                            anchors.fill:parent;anchors.margins:9;spacing:9
-                            Rectangle {implicitWidth:8;implicitHeight:8;radius:4;color:Theme.cyan}
-                            NavGlyph {symbol:"live";ink:Theme.text;implicitWidth:20;implicitHeight:20}
-                            ColumnLayout {
-                                id: activityText; Layout.fillWidth:true;spacing:1
-                                VaultUi.Section {text:page.modelName(modelData.model);font.pixelSize:14;Layout.fillWidth:true;wrapMode:Text.Wrap}
-                                VaultUi.Hint {text:modelData.id+" · Generating";font.pixelSize:11;Layout.fillWidth:true;wrapMode:Text.Wrap}
-                            }
-                            VaultUi.Section {text:typeof modelData.usage.decode_tps==="number" ? Number(modelData.usage.decode_tps.toFixed(1))+" tok/s" : modelData.usage.active_requests+" active";color:vault.modelColor(modelData.model)}
-                        }
-                    }
-                }
-                Repeater {
-                    model:activityCard.activeRows.length ? [] : activityCard.events.slice(0,2)
-                    RowLayout {
-                        required property var modelData
-                        Layout.fillWidth:true
-                        Rectangle {implicitWidth:7;implicitHeight:7;radius:4;color:modelData.model?vault.modelColor(modelData.model):Theme.cyan}
-                        VaultUi.Hint {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Qt.formatTime(new Date(modelData.time),"hh:mm")+"   "+modelData.message}
+                        text: Qt.formatTime(new Date(modelData.time), "hh:mm:ss") + "   " + modelData.message
+                        color: modelData.model ? vault.modelColor(modelData.model) : Theme.muted
+                        width: Math.min(implicitWidth, Math.max(180, body.width * .32))
                     }
                 }
             }
         }
+        PaneOrder { scope: "capacity.sections"; panes: [telemetry,board,timelineCard]; titles: ["Live charts","Model workspace","Event timeline"] }
     }
     Rectangle {
         // ScrollView reparents unqualified visual children into its scrolling content. The drag proxy

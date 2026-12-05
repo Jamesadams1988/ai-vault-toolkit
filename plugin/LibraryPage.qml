@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic as Controls
 import "style"
+import "ModelTasks.js" as Tasks
 import "ModelFormat.js" as Format
 
 ColumnLayout {
@@ -18,15 +19,30 @@ ColumnLayout {
         const matches = (m.name + " " + m.id).toLowerCase().includes(query.toLowerCase().trim());
         return matches && (filter !== "Running" || instancesFor(m.id).length > 0) && (filter !== "Needs fit check" || (!instancesFor(m.id).length && fitState(m) === "unknown"));
     })
+    readonly property var taskGroups: Tasks.groups(filtered)
+    property var expandedTasks: ({})
     property var rowIds: []
-    function syncRows() {
-        const ids = filtered.map(m => m.id)
-        if (ids.length !== rowIds.length || ids.some((id, i) => id !== rowIds[i]))
-            rowIds = ids
+    function isOpen(task) {
+        if (expandedTasks[task] !== undefined) return expandedTasks[task]
+        return taskGroups.length === 1 || !!query.trim() || filter !== "All"
     }
-    onFilteredChanged: syncRows()
+    function toggleTask(task) {
+        expandedTasks = Object.assign({}, expandedTasks, { [task]: !isOpen(task) })
+    }
+    function syncRows() {
+        const ids = []
+        for (const group of taskGroups) {
+            ids.push("#" + group.task)
+            if (isOpen(group.task)) ids.push(...group.ids)
+        }
+        if (ids.length !== rowIds.length || ids.some((id,i) => id !== rowIds[i])) rowIds = ids
+    }
+    onQueryChanged: expandedTasks = ({})
+    onFilterChanged: expandedTasks = ({})
+    onExpandedTasksChanged: syncRows()
+    onTaskGroupsChanged: syncRows()
     Component.onCompleted: syncRows()
-    readonly property var current: filtered.find(m => m.id === focusId) || filtered[0] || {}
+    readonly property var current: filtered.find(m => m.id === focusId) || filtered.find(m => instancesFor(m.id).length) || filtered[0] || {}
     readonly property var active: instancesFor(current.id)
     readonly property var instance: active.find(i => i.id === focusInstance) || active[0] || {}
     readonly property bool downloading: vault.working && !!vault.activity && vault.activity.toLowerCase().includes("download")
@@ -94,12 +110,20 @@ ColumnLayout {
                 columnSpacing: 9
                 rowSpacing: 8
                 Layout.fillWidth: true
+                PaneOrder {
+                    scope: "library.columns"; panes: [modelPane,modelInspector]; titles: ["Models","Inspector"]
+                }
                 ColumnLayout {
+                    id: modelPane
                     Layout.fillWidth: true
                     Layout.preferredWidth: page.wide ? 63 : 1
                     Layout.alignment: Qt.AlignTop
                     spacing: 10
+                    PaneOrder {
+                        scope: "library.models"; panes: [catalogCard,downloadsCard]; titles: ["Task library","Downloads"]
+                    }
                     ModelUi.Panel {
+                        id: catalogCard
                         padding: Theme.compact ? 7 : 10
                         ColumnLayout {
                             id: table
@@ -145,14 +169,16 @@ ColumnLayout {
                                 delegate: Item {
                                     id: row
                                     required property string modelData
+                                    readonly property string task: modelData.startsWith("#") ? modelData.slice(1) : ""
                                     readonly property var record: vault.library.find(m => m.id === modelData) || {}
                                     readonly property var current: page.instancesFor(record.id)
                                     readonly property string fitState: page.fitState(record)
                                     readonly property bool selected: page.current.id === record.id
-                                    readonly property color tint: vault.modelColor(record.id)
+                                    readonly property color tint: vault.modelColor(record.id || "")
                                     width: localModels.width - (localModels.contentHeight > localModels.height ? 8 : 0)
-                                    implicitHeight: modelContents.implicitHeight + 12
-                                    activeFocusOnTab: true
+                                    implicitHeight: task ? 35 : modelContents.implicitHeight + 12
+                                    activeFocusOnTab: !task
+                                    Accessible.ignored: !!task
                                     Accessible.role: Accessible.Button
                                     Accessible.name: "Model details for " + record.name
                                     Accessible.onPressAction: openDetails()
@@ -162,20 +188,48 @@ ColumnLayout {
                                         page.select(record)
                                         vault.manage(record.id)
                                     }
-                                    Surface {
+                                    Controls.Button {
+                                        id: groupHeader
+                                        visible: !!row.task
                                         anchors.fill: parent
+                                        text: Tasks.label(row.task)
+                                        Accessible.name: text + ", " + total + " models"
+                                        Accessible.expandable: true
+                                        Accessible.expanded: page.isOpen(row.task)
+                                        readonly property int total: (page.taskGroups.find(g => g.task === row.task)?.ids || []).length
+                                        onClicked: page.toggleTask(row.task)
+                                        hoverEnabled: true
+                                        background: Surface {
+                                            radius: 5; neutral: !groupHeader.hovered && !groupHeader.visualFocus
+                                            tint: groupHeader.visualFocus ? Theme.accent : Theme.line
+                                        }
+                                        contentItem: RowLayout {
+                                            spacing: 8
+                                            VaultUi.Label {
+                                                text: page.isOpen(row.task) ? "▾" : "▸"
+                                                color: Theme.accent; Layout.preferredWidth: 13
+                                            }
+                                            VaultUi.Section { Layout.fillWidth: true; text: groupHeader.text; font.pixelSize: 13 }
+                                            VaultUi.Hint { text: groupHeader.total + (groupHeader.total === 1 ? " model" : " models") }
+                                        }
+                                    }
+                                    Surface {
+                                        visible: !row.task
+                                        anchors.fill: parent; anchors.leftMargin: 10
                                         tint: row.tint
                                         neutral: !row.selected && !row.activeFocus
                                         emphasis: row.selected || row.activeFocus ? .85 : .32
                                         radius: 6
                                     }
                                     MouseArea {
+                                        visible: !row.task
                                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                         onClicked: row.openDetails()
                                     }
                                     RowLayout {
                                         id: modelContents
-                                        anchors {left: parent.left; right: parent.right; top: parent.top; leftMargin: 7; rightMargin: 7; topMargin: 6}
+                                        visible: !row.task
+                                        anchors {left: parent.left; right: parent.right; top: parent.top; leftMargin: 17; rightMargin: 7; topMargin: 6}
                                         spacing: 7
                                         ModelUi.Badge {
                                             label: Format.badge(row.record.name,row.record.kind)
@@ -183,7 +237,7 @@ ColumnLayout {
                                         }
                                         ColumnLayout {
                                             Layout.fillWidth: true; spacing: 1
-                                            VaultUi.Section {Layout.fillWidth: true; text: row.record.name; wrapMode: Text.Wrap; font.pixelSize: 14}
+                                            VaultUi.Section {Layout.fillWidth: true; text: row.record.name || ""; wrapMode: Text.Wrap; font.pixelSize: 14}
                                             VaultUi.Hint {
                                                 Layout.fillWidth: true; font.pixelSize: 11; wrapMode: Text.Wrap
                                                 text: [vault.size(row.record.bytes) ? vault.size(row.record.bytes) + " on disk" : "",
@@ -206,6 +260,7 @@ ColumnLayout {
                         }
                     }
                     ModelUi.Panel {
+                        id: downloadsCard
                         RowLayout {
                             anchors.fill: parent
                             spacing: 12

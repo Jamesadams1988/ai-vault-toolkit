@@ -20,7 +20,7 @@ engine = dict(id="llama", name="llama.cpp", available=not state.get("missing_eng
               optimized=state.get("optimized", False))
 client = dict(id="terminal", name="Terminal chat", available=True, engine_ids=["llama"],
               configured_engines=["llama"] if state.get("configured") else [])
-instance = dict(id="fixture-service", model="sample", harness="llama", active=True, ready=True)
+instance = dict(id="fixture-service", model="sample", harness="llama", profile={"id":"default"}, active=True, ready=True)
 if command in ("dashboard", "status"):
     loaded = bool(state.get("running"))
     budget = 4096 if loaded else 0
@@ -32,15 +32,30 @@ if command in ("dashboard", "status"):
     cap = dict(pool="gpu", total_mib=12288, available_mib=8192-budget, reserve_mib=4096,
                used_mib=3072 if loaded else 0, budget_mib=budget, external_mib=0,
                bands=[dict(model="sample",instance=instance["id"],mib=budget)] if loaded else [])
-    result = dict(models=[model], instances=[instance] if loaded else [], capacity=cap,
+    rows = [model]
+    if state.get("mixed_tasks"):
+        rows.append(dict(model, id="movie", name="Movie frame", kind="video"))
+    result = dict(models=rows, instances=[instance] if loaded else [], capacity=cap,
                   hardware={"device_name":"Test GPU","utilization":35},
                   workspaces=state.get("workspaces",[]))
 elif command == "harnesses":
-    result = dict(harnesses=[dict(id="llama", name="llama.cpp", installed=True, role="Inference",
-                                 description="Local GGUF server", strength="Local control", tradeoff="Requires configuration",
-                                 integrated=True, url="", discussion="", review="")])
+    fixture = dict(installed=True, role="Inference", description="Local GGUF server", strength="Local control",
+                   tradeoff="Requires configuration", integrated=True, url="https://example.org/project",
+                   discussion="", review="", guide="https://example.org/install", image="", image_label="", package=None)
+    result = dict(harnesses=[dict(fixture, id="llama", name="llama.cpp"),
+                             dict(fixture, id="ollama", name="Ollama", installed=False, package="ollama")])
+elif command == "desktop-default":
+    result = {"agent":"codex", "name":"Codex", "model":"test-model", "available":True}
 elif command == "advisor" and not args:
     result = state.get("advisor", {})
+elif command == "optimization-plan":
+    engine_id = args[args.index("--engine")+1]
+    context = int(args[args.index("--context")+1])
+    sessions = int(args[args.index("--sessions")+1])
+    result = dict(model=args[0],engine=engine_id,context=context,sessions=sessions,kind="text",concurrent=True,
+                  candidates=[dict(id="cpu-reference",label="CPU baseline",engine="llama",context=context,sessions=sessions),
+                              dict(id="gpu-reference",label="GPU baseline",engine="llama",context=context,sessions=sessions)],
+                  ceiling={"tps":124}, issues=[])
 elif command == "optimization-status":
     result = state.get("last_run", {})
 elif command == "preview":
@@ -63,7 +78,7 @@ elif command == "find":
         rows.append(dict(model, id="larger", name="Larger model"))
     result = dict(results=[r for r in rows if query.casefold() in r["name"].casefold()])
 elif command == "options":
-    assert args == ["sample"]
+    assert args in (["sample"], ["movie"])
     result = dict(engines=[engine], clients=[client], adapters_supported=True,
                   adapters=[dict(adapter, selected=state.get("attached", False))] if state.get("saved") else [])
 elif command == "inspect-hub":
@@ -82,13 +97,18 @@ else:
         assert args == ["enable","sample"]
         state["enabled"] = True
     elif command == "track-optimize":
-        assert args[:3] == ["sample", "--engine", "llama"] and args[-2] == "--run-id"
+        assert args[:3] == ["sample", "--engine", "llama"]
+        assert "--candidate" in args and args[args.index("--sessions")+1] in ["1","4"]
+        run_id = args[args.index("--run-id")+1]
         state["optimized"] = True
-        state["last_run"] = dict(id=args[-1], model="sample", engine="llama", stage="Finished", status="complete",
+        state["last_run"] = dict(id=run_id, model="sample", engine="llama", stage="Finished", status="complete",
                                  events=[dict(time=time.time(), stage="Measured", message="Generation trial passed.")],
                                  result=dict(recipes=[], trials=[]), conversation=[])
+    elif command == "install-harness":
+        assert args == ["ollama"]
     elif command == "advisor":
-        state["advisor"] = {} if "--off" in args else dict(endpoint=args[args.index("--endpoint")+1], model=args[args.index("--model")+1])
+        state["advisor"] = ({} if "--off" in args else {"source":"omarchy"} if "--omarchy" in args
+                            else dict(endpoint=args[args.index("--endpoint")+1], model=args[args.index("--model")+1]))
     elif command == "docs":
         assert args == []
     elif command == "download":
@@ -108,12 +128,20 @@ else:
         state["configured"] = True
     elif command == "workspace":
         action, name = (part for part in args if part != "--")
+        groups = state.setdefault("workspaces", [])
         if action == "save":
-            state["workspaces"] = [{"name":name, "instances":[instance]}]
+            record = {"name":name, "instances":[dict(id=instance["id"],model="sample",engine="llama",profile="default")]}
+            old = next((i for i,w in enumerate(groups) if w["name"] == name), None)
+            if old is None: groups.append(record)
+            else: groups[old] = record
+        elif action in ("move-up", "move-down"):
+            old = next(i for i,w in enumerate(groups) if w["name"] == name)
+            target = max(0,min(len(groups)-1,old + (-1 if action == "move-up" else 1)))
+            groups.insert(target, groups.pop(old))
         elif action == "restore":
             state["running"] = True
         elif action == "delete":
-            state["workspaces"] = []
+            state["workspaces"] = [w for w in groups if w["name"] != name]
     elif command == "stop":
         assert args == ["--instance", "fixture-service"]
         state["running"] = False

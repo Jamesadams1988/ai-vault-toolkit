@@ -9,6 +9,8 @@ import time
 import webbrowser
 from pathlib import Path
 
+import desktop_advisor
+import harness_catalog
 import optimization_jobs
 import storage
 import browser_commands
@@ -52,6 +54,7 @@ COMMANDS = [
     "logs",
     "workflow",
     *optimization_jobs.COMMANDS,
+    "desktop-default", "install-harness",
     *browser_commands.COMMANDS,
     *dashboard.COMMANDS,
 ]
@@ -193,6 +196,8 @@ def parse():
     )
     storage.arguments(sub)
     dashboard.add_arguments(sub)
+    sub.add_parser("desktop-default")
+    sub.add_parser("install-harness").add_argument("harness")
     optimization_jobs.add_arguments(sub)
     browser_commands.add_arguments(sub)
     return parser.parse_args()
@@ -206,6 +211,10 @@ def main(args):
         return status(args.usage, with_dashboard=True)
     if action in dashboard.COMMANDS:
         return dashboard.run(args)
+    if action == "desktop-default":
+        return desktop_advisor.discover()
+    if action == "install-harness":
+        return harness_catalog.install(args.harness)
     if action in optimization_jobs.COMMANDS:
         return optimization_jobs.run(args)
     if action in browser_commands.COMMANDS:

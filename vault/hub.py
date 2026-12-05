@@ -391,7 +391,9 @@ def search(query, kind, base=None, limit=8, *, filters=None, remote_base=None, b
     if kind == "adapter" and (base or remote_base) and not sources:
         return []
     filters = filters or {}
-    task = filters.get("task")
+    tasks = list(dict.fromkeys(filters["task"].split(","))) if filters.get("task") else []
+    if len(tasks) > 32 or "" in tasks:
+        raise ValueError("Choose between 1 and 32 task filters")
     library_filter = filters.get("library")
     language = filters.get("language")
     license_tag = filters.get("license")
@@ -399,7 +401,7 @@ def search(query, kind, base=None, limit=8, *, filters=None, remote_base=None, b
     sort = filters.get("sort", "downloads")
     if sort not in ("downloads", "likes", "lastModified", "trendingScore"):
         raise ValueError("Unknown Hub sort order")
-    for tag in (task, library_filter, language, license_tag, author):
+    for tag in (*tasks, library_filter, language, license_tag, author):
         if tag and not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", tag):
             raise ValueError("Invalid Hub filter")
     def rows_for(info):
@@ -409,14 +411,14 @@ def search(query, kind, base=None, limit=8, *, filters=None, remote_base=None, b
                          name=info["id"], size=None, downloadable=False, base_model=_base_model(info, "quantized") or info["id"],
                          reason="No supported local weight file was found at this revision.", **_repo_card(info))]
         return rows
-    if REPO.fullmatch(query) and not any((task, library_filter, language, license_tag, author)):
+    if REPO.fullmatch(query) and not any((tasks, library_filter, language, license_tag, author)):
         return rows_for(_detail(query))
     default_filters = [] if browse_cards or library_filter else ["gguf"]
     if kind == "adapter":
         default_filters = ["lora"]
-    filter_tags = [t for t in [task, library_filter, language, "license:" + license_tag if license_tag else ""] if t]
+    filter_tags = [t for t in [library_filter, language, "license:" + license_tag if license_tag else ""] if t]
 
-    def repositories(filters, term=query, count=limit):
+    def listings(filters, term=query, count=limit):
         params = [("search", term), ("limit", count), ("sort", sort), ("direction", "-1"), ("full", "true")]
         if author:
             params.append(("author", author))
@@ -425,8 +427,7 @@ def search(query, kind, base=None, limit=8, *, filters=None, remote_base=None, b
             _get(HOST + "/api/models?" + urlencode(params + [("filter", f) for f in filters]))
         )
         return [
-            (r["id"], _revision(r["sha"]))
-            for r in listing
+            r for r in listing
             if not r.get("gated") and not r.get("private") and not r.get("disabled")
         ]
 
@@ -436,15 +437,28 @@ def search(query, kind, base=None, limit=8, *, filters=None, remote_base=None, b
         for tagged in (True, False):
             for source in sorted(sources):
                 repos.extend(
-                    repositories(["base_model:adapter:" + source] + (["gguf"] if tagged else []))
+                    listings(["base_model:adapter:" + source] + (["gguf"] if tagged else []))
                 )
 
+    elif tasks:
+        # Hub filters intersect. Fetch each selected task, then rank their union
+        # before imposing the shared inspection limit.
+        query_filters = [default_filters + [task] for task in tasks]
+        if len(tasks) == 1:
+            repos = listings(query_filters[0])
+        else:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                batches = pool.map(listings, query_filters)
+                repos = [repo for batch in batches for repo in batch]
+            fallback = "" if sort == "lastModified" else 0
+            repos.sort(key=lambda r: r.get(sort) or fallback, reverse=True)
+        repos = [r for r in repos if r.get("pipeline_tag") in tasks or any(t in (r.get("tags") or []) for t in tasks)]
     else:
-        repos = repositories(default_filters)
+        repos = listings(default_filters)
         if kind == "model" and not filter_tags and not author and re.search(r"\b(?:strata|qwen4)\b", query, re.I):
             info = _detail(STRATA)
-            repos.insert(0, (info["id"], info["sha"]))
-    repos = list(dict.fromkeys(repos))[:limit]
+            repos.insert(0, info)
+    repos = list(dict.fromkeys((r["id"], _revision(r["sha"])) for r in repos))[:limit]
 
     def choices(item):
         try:
@@ -476,7 +490,7 @@ def gguf_metadata(path):
         return _gguf_fields(fp, os.fstat(fp.fileno()).st_size)
 
 
-def _gguf_fields(fp, length, header_only=False, local_import=False):
+def _gguf_fields(fp, length, header_only=False, local_import=False, architecture_only=False, attention_only=False):
     def read(size):
         data = fp.read(size)
         if len(data) != size:
@@ -519,6 +533,8 @@ def _gguf_fields(fp, length, header_only=False, local_import=False):
     metadata = {}
     for _ in range(count):
         key, typ = string(1024), integer(4)
+        if attention_only and key and key.startswith("tokenizer."):
+            return metadata
         if typ == 9:
             item, n = integer(4), integer(8)
             if local_import and key == "tokenizer.ggml.tokens":
@@ -537,6 +553,8 @@ def _gguf_fields(fp, length, header_only=False, local_import=False):
             value = string(1024)
             if key and value is not None:
                 metadata[key] = value
+                if architecture_only and key == "general.architecture":
+                    return metadata
         elif typ in scalars:
             fmt = "<" + scalars[typ]
             value = struct.unpack(fmt, read(struct.calcsize(fmt)))[0]
@@ -670,6 +688,7 @@ def download(repo, filename, kind, base=None, *, revision):
                 kind="text",
                 format=row["format"],
                 source_repo=row["repo"],
+                task=row.get("task"),
                 base_model=row["base_model"],
                 revision=revision,
                 harnesses=["strata"] if row["format"] == "strata" else ["llama", "ollama"],

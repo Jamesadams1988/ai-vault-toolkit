@@ -148,6 +148,20 @@ class HubTests(unittest.TestCase):
         self.assertTrue(all(q["sort"] == ["likes"] for q in queries))
         self.assertTrue(any("base_model:adapter:" + BASE in q["filter"] for q in queries))
 
+    def test_selected_tasks_are_unioned_and_ranked_before_inspection(self):
+        video = "fixture/video"
+        other = "fixture/image"
+        for repo, task, count in ((video, "text-to-video", 20), (other, "text-to-image", 75)):
+            self.add_repo(repo, "quantized", {"model.safetensors": b"fixture"})
+            self.details[repo].update(pipeline_tag=task, downloads=count)
+        self.details[MODEL]["downloads"] = 10
+        rows = hub.search("", "model", browse_cards=True, limit=2,
+                          filters={"task":"text-generation,text-to-video", "license":"mit"})
+        self.assertEqual([row["repo"] for row in rows], [video, MODEL])
+        queries = [parse_qs(u.query)["filter"] for u in self.urls if u.path == "/api/models"]
+        self.assertEqual({tuple(sorted(q)) for q in queries},
+                         {("license:mit","text-generation"), ("license:mit","text-to-video")})
+
     def test_facets_and_unrunnable_model_cards_can_be_inspected(self):
         repo = "fixture/vision-model"
         self.add_repo(repo, "quantized", {"unet/model.safetensors": b"unet"})

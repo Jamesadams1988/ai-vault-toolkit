@@ -554,6 +554,49 @@ def imported_profiles():
     }
 
 
+def local_task(folder, members):
+    """Read a task from the model's own directory when a loose file has no Hub record."""
+    if not members:
+        return None
+    directory = (folder / next(iter(members))).parent
+    for name in ("README.md", "config.json"):
+        path = directory / name
+        try:
+            if not path.is_file() or not path.resolve().is_relative_to(folder):
+                continue
+            if name == "README.md":
+                with path.open("rb") as stream:
+                    head = stream.read(32768).decode("utf-8").replace("\r\n", "\n")
+                if head.startswith("---\n"):
+                    parts = head.split("\n---", 1)
+                    if len(parts) == 2:
+                        field = re.search(r"(?m)^pipeline_tag:[ \t]*([a-z][a-z0-9-]{1,64})[ \t]*$", parts[0])
+                        if field:
+                            return field[1]
+            else:
+                data = limited_json(path, 256 * 1024)
+                if not isinstance(data, dict):
+                    continue
+                task = data.get("pipeline_tag")
+                if isinstance(task, str) and re.fullmatch(r"[a-z][a-z0-9-]{1,64}", task):
+                    return task
+                architectures = data.get("architectures")
+                if not isinstance(architectures, list):
+                    continue
+                for arch in architectures:
+                    if not isinstance(arch, str):
+                        continue
+                    if arch.endswith("ForCausalLM"):
+                        return "text-generation"
+                    if arch.endswith("ForConditionalGeneration") and data.get("vision_config"):
+                        return "image-text-to-text"
+                    if arch.endswith("DraftModel"):
+                        return "draft-model"
+        except (OSError, RuntimeError, ValueError):
+            continue
+    return None
+
+
 def external_models():
     rows = []
     for e in config().get("libraries", []):
@@ -570,6 +613,8 @@ def external_models():
                     bytes=0,
                 )
             elif members:
+                if not row.get("task") and not row.get("can_enable"):
+                    row["task"] = local_task(Path(e["path"]), members)
                 size = 0
                 for relative, expected in members.items():
                     path = Path(e["path"]) / relative

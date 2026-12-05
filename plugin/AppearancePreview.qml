@@ -39,17 +39,17 @@ Item {
                         Layout.fillWidth: true
                     }
                     Repeater {
-                        model: [["capacity", "Capacity"], ["library", "My models"], ["live", "Live"], ["find", "Find"], ["settings", "Settings"]]
+                        model: [["capacity", "Live & capacity"], ["library", "My models"], ["find", "Find"], ["settings", "Settings"]]
                         Row {
                             required property var modelData
                             spacing: 6
                             NavGlyph {
                                 symbol: modelData[0]
-                                ink: modelData[0] === "live" ? Theme.accent : Theme.muted
+                                ink: modelData[0] === "capacity" ? Theme.accent : Theme.muted
                             }
                             VaultUi.Label {
                                 text: modelData[1]
-                                color: modelData[0] === "live" ? Theme.accent : Theme.text
+                                color: modelData[0] === "capacity" ? Theme.accent : Theme.text
                             }
                         }
                     }

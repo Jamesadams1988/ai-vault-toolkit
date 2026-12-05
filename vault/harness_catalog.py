@@ -1,6 +1,8 @@
 """Capability and installation directory for local inference and chat tools."""
 
 import shutil
+import subprocess
+import webbrowser
 
 from clients import CLIENTS, bundled_client_dirs, executable
 from engines import HARNESSES, installed
@@ -8,7 +10,7 @@ from engines import HARNESSES, installed
 # (role, description, strength, trade-off, project URL)
 DIRECTORY = {
     "llama": ("Inference", "Runs quantized GGUF models and serves a local chat API.", "Fine control over context and GPU offload.", "Settings and quantization affect fit and speed.", "https://github.com/ggml-org/llama.cpp"),
-    "ollama": ("Inference", "Local service for downloading and serving models.", "Simple model management and HTTP API.", "Importing a GGUF can require another copy on disk.", "https://ollama.com/download"),
+    "ollama": ("Inference", "Local service for downloading and serving models.", "Simple model management and HTTP API.", "Importing a GGUF can require another copy on disk.", "https://github.com/ollama/ollama"),
     "strata": ("Inference", "Streams supported model packs across GPU, RAM and disk.", "Can run larger supported packs.", "Depends on the pack, host memory and storage speed.", "https://github.com/Niko1221/Strata"),
     "comfy": ("Media", "Runs node-based image, video and audio workflows.", "Workflows can combine several stages.", "Models may require specific nodes and dependencies.", "https://docs.comfy.org/"),
     "speech": ("Media", "Runs local Chatterbox speech synthesis.", "Produces audio directly from text.", "Uses a dedicated speech runtime.", "https://github.com/resemble-ai/chatterbox"),
@@ -34,6 +36,12 @@ DIRECTORY = {
     "koboldcpp": ("Inference", "Runs GGUF files with a local web interface.", "Bundles a model server and interface.", "Select a suitable build for your accelerator.", "https://github.com/LostRuins/koboldcpp"),
 }
 USER_REPORTS = {
+    "crush": ("A user liked the terminal interface and reported high token usage when small edits pulled many project files into context.",
+              "https://github.com/charmbracelet/crush/issues/1851"),
+    "koboldcpp": ("A user trying to offload a long-context model onto an 11 GB GPU reported GPU activity after a maintainer suggested lowering the context and enabling flash attention.",
+                  "https://github.com/LostRuins/koboldcpp/discussions/1938"),
+    "ollama": ("A laptop user running translation noticed a pause when switching between two models. Their report describes how loading and available memory affected the workflow.",
+               "https://github.com/ollama/ollama/issues/7114"),
     "llama": ("A long-time user describes running GGUF models on varied hardware and tuning offload when GPU memory is tight.",
               "https://github.com/ggml-org/llama.cpp/discussions/27085"),
     "comfy": ("A user asked for clearer icons and simpler node layouts to help beginners navigate workflows.",
@@ -45,8 +53,53 @@ EXTRA_NAMES = {"omp": "Oh My Pi", "dsh": "DeepSeek Harness", "maus": "OpenMausBo
                "lms": "LM Studio", "koboldcpp": "KoboldCpp"}
 
 
+# Install only exact packages available in the machine's own configured repositories.
+PACKAGES = {"llama":"llama-cpp", "ollama":"ollama", "claude":"claude-code", "gemini":"gemini-cli",
+            "opencode":"opencode", "codex":"openai-codex", "aider":"aider-chat", "crush":"crush",
+            "koboldcpp":"koboldcpp", "vllm":"vllm", "sglang":"sglang"}
+GUIDES = {"ollama":"https://ollama.com/download/linux", "llama":"https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+          "comfy":"https://docs.comfy.org/installation/manual_install", "codex":"https://developers.openai.com/codex/cli/",
+          "aider":"https://aider.chat/docs/install.html", "pi":"https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent",
+          "lms":"https://lmstudio.ai/download", "vllm":"https://docs.vllm.ai/en/latest/getting_started/installation/"}
+
+
+def available_packages():
+    if not shutil.which("pacman") or not shutil.which("xdg-terminal-exec") or not shutil.which("sudo"):
+        return set()
+    try:
+        # Exactly match package names. A stale/missing index falls back to the upstream installer.
+        listing = subprocess.run(["pacman","-Slq"], capture_output=True, text=True, timeout=5)
+        return set(listing.stdout.splitlines()) & set(PACKAGES.values()) if listing.returncode == 0 else set()
+    except (OSError, subprocess.SubprocessError):
+        return set()
+
+
+def install(key):
+    if key not in DIRECTORY or key == "terminal":
+        raise ValueError("Select an installable harness from the directory.")
+    package = PACKAGES.get(key)
+    if package and package in available_packages():
+        subprocess.Popen(["xdg-terminal-exec", "--title=Install " + package, "--",
+                          "sudo", "pacman", "-S", "--needed", "--", package],
+                         start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"message":"Review the package and finish installation in the terminal."}
+    if not webbrowser.open(GUIDES.get(key, DIRECTORY[key][-1])):
+        raise ValueError("The installer page could not be opened.")
+    return {"message":"Opened the publisher's installation instructions."}
+
+
+def preview_image(key, url):
+    if key == "ollama":
+        return "https://files.ollama.com/ollama-app-screenshot.png", "Ollama desktop app · publisher screenshot"
+    if url.startswith("https://github.com/"):
+        repo = "/".join(url.removeprefix("https://github.com/").split("/")[:2])
+        return "https://opengraph.githubassets.com/1/" + repo, "Publisher project card"
+    return "", ""
+
+
 def entries():
     result = []
+    packages = available_packages()
     for key, (role, description, strength, tradeoff, url) in DIRECTORY.items():
         if key in HARNESSES:
             present = installed(key)
@@ -58,7 +111,9 @@ def entries():
                 shutil.which(str(root / (key + "-install") / "node_modules/.bin" / command))
                 for root in bundled_client_dirs())
         report, discussion = USER_REPORTS.get(key, ("", ""))
-        result.append(dict(id=key, name=HARNESSES[key][0].split(" · ")[0] if key in HARNESSES else
+        image, image_label = preview_image(key, url)
+        result.append(dict(package=PACKAGES.get(key) if PACKAGES.get(key) in packages else None,
+                           image=image, image_label=image_label, guide=GUIDES.get(key,url), id=key, name=HARNESSES[key][0].split(" · ")[0] if key in HARNESSES else
                            CLIENTS.get(key) or EXTRA_NAMES[key], installed=present, role=role,
                            description=description, strength=strength, tradeoff=tradeoff, url=url,
                            review=report, discussion=discussion, integrated=key in HARNESSES or key in CLIENTS))

@@ -188,6 +188,7 @@ def _options(model, hw):
                 can_optimize=can_optimize,
                 optimize_reason=capacity_reason or reason,
                 optimized=bool(recipe),
+                adapter_attached=bool(adapter),
                 recipe=recipe,
                 signature=stamp,
                 asset_signature=signature,
@@ -217,7 +218,7 @@ def options(model):
     return dict(model=model, engines=rows, recommended=preferred(rows))
 
 
-def candidates(model, option, adapter, hw, context):
+def candidates(model, option, adapter, hw, context, sessions=1):
     engine = option["id"]
     threads = min(32, len(os.sched_getaffinity(0)))
     physical = max(1, threads // 2)
@@ -231,7 +232,7 @@ def candidates(model, option, adapter, hw, context):
         recipe_engine=engine,
         model=model["id"],
         context=min(context, model.get("max_context") or context),
-        sessions=1,
+        sessions=sessions,
         asset_signature=option["asset_signature"],
         reserve_mib=hw.get("reserve_mib", 4096),
         api_model=model["id"],
@@ -307,7 +308,62 @@ def candidates(model, option, adapter, hw, context):
         yield p
 
 
-def optimize(model, engine="auto", context=2048, timeout=120):
+def candidate_label(p):
+    if p["recipe_engine"] in ("llama", "ollama"):
+        placement = "CPU" if p.get("cpu_only") else "Auto GPU offload"
+        return f"{placement} · batch {p['batch']} · {p['threads']} threads"
+    if p.get("comfy_mode"):
+        return p["comfy_mode"].lstrip("-")
+    if p.get("batch"):
+        return f"Batch {p['batch']}"
+    if "gpu_layers" in p:
+        return f"{p['gpu_layers']} GPU layers"
+    return "CPU" if p.get("cpu_only") else "Native runtime"
+
+
+def planned_rows(definition, engine, context, sessions, hw, rows, adapter):
+    if type(sessions) is not int or not 1 <= sessions <= 16:
+        raise ValueError("Choose 1 to 16 simultaneous sessions.")
+    if type(context) is not int or not 32 <= context <= 262144:
+        raise ValueError("Choose 32 to 262144 tokens per session.")
+    plans, unavailable = [], []
+    for row in rows:
+        if engine not in ("auto", row["id"]):
+            continue
+        if not row["can_optimize"]:
+            unavailable.append(row["label"] + " · " + row["optimize_reason"])
+            continue
+        if sessions > 1 and (row["id"] != "llama" or definition["kind"] != "text"):
+            unavailable.append(row["label"] + " · concurrent trials require a llama.cpp text model.")
+            continue
+        try:
+            counts = (1, sessions) if sessions > 1 else (1,)
+            configs = [config for count in counts
+                       for config in candidates(definition, row, adapter, hw, context, count)]
+        except ValueError as error:
+            unavailable.append(row["label"] + " · " + str(error))
+            continue
+        if not configs:
+            unavailable.append(row["label"] + " · insufficient usable memory for this workload.")
+        plans.extend((row, config) for config in configs)
+    return plans, unavailable
+
+
+def plan(model, engine, context, sessions):
+    definition = model_by_id(model)
+    hw = allocatable(instances())
+    rows, adapter = _options(definition, hw)
+    proposals, issues = planned_rows(definition, engine, context, sessions, hw, rows, adapter)
+    from recipe_forecast import ceiling
+    return dict(model=model, kind=definition["kind"], context=context, sessions=sessions, engine=engine,
+                ceiling=ceiling(definition, hw, adapter), issues=issues,
+                concurrent=definition["kind"] == "text" and engine in ("llama","auto") and
+                    any(r["id"] == "llama" and r["can_optimize"] for r in rows),
+                candidates=[dict(id=p["id"], engine=row["id"], label=candidate_label(p),
+                                 sessions=p["sessions"], context=p["context"]) for row,p in proposals])
+
+
+def optimize(model, engine="auto", context=2048, timeout=120, sessions=1, candidate_ids=None):
     from optimization_jobs import progress
 
     if (
@@ -324,32 +380,26 @@ def optimize(model, engine="auto", context=2048, timeout=120):
         active = instances()
         hw = allocatable(active)
         rows, adapter = _options(definition, hw)
-        selected = [
-            r
-            for r in rows
-            if (engine == "auto" and r["can_optimize"]) or engine == r["id"]
-        ]
-        if not selected:
-            raise ValueError(
-                "No available engine. "
-                + " ".join(f"{r['label']}: {r['reason']}" for r in rows)
-            )
+        plans, issues = planned_rows(definition, engine, context, sessions, hw, rows, adapter)
+        if not plans:
+            raise ValueError("No available configuration. " + " ".join(issues))
+        if candidate_ids is not None:
+            chosen = set(candidate_ids)
+            if not chosen or chosen - {p["id"] for _, p in plans}:
+                raise ValueError("The selected configurations changed. Reopen the comparison to update its plan.")
+            plans = [(r, p) for r, p in plans if p["id"] in chosen]
+        from recipe_forecast import ceiling
+        progress("Plan", "Comparison ready.", loops_total=len(plans), ceiling=ceiling(definition, hw, adapter))
+        selected = [row for row in rows if any(r["id"] == row["id"] for r, _ in plans)]
         for row in selected:
-            if not row["can_optimize"]:
-                raise ValueError(row["optimize_reason"])
-            try:
-                configs = list(candidates(definition, row, adapter, hw, context))
-                if not configs:
-                    raise ValueError(
-                        "This model exceeds the available memory budget for the engine"
-                    )
-            except ValueError as err:
-                trials.append(dict(engine=row["id"], status="failed", reason=str(err)))
-                continue
             passed = []
-            for index, config in enumerate(configs, 1):
-                progress("Benchmark", f"{row['label']} · trial {index} of {len(configs)}",
-                         profile=config.get("id"), context=config.get("context"), sessions=config.get("sessions"))
+            for index, (planned, config) in enumerate(plans, 1):
+                if planned["id"] != row["id"]:
+                    continue
+                label = candidate_label(config)
+                progress("Benchmark", f"{row['label']} · trial {index} of {len(plans)}", loop=index,
+                         label=label, engine=row["id"], profile=config["id"],
+                         context=config.get("context"), sessions=config.get("sessions"))
                 try:
                     fresh = options(model)
                     if not any(
@@ -371,7 +421,7 @@ def optimize(model, engine="auto", context=2048, timeout=120):
                     ValueError,
                     subprocess.SubprocessError,
                 ) as err:
-                    progress("Trial failed", str(err)[:900])
+                    progress("Trial failed", str(err)[:900], loop=index)
                     trials.append(
                         dict(
                             engine=row["id"],
@@ -393,20 +443,29 @@ def optimize(model, engine="auto", context=2048, timeout=120):
                     profile=profile,
                     measurement=measure,
                 )
-                progress("Measured", "Generation trial passed.", measurement=measure)
+                progress("Measured", "Generation trial passed.", loop=index, measurement=measure)
                 passed.append(result)
                 trials.append(result)
             if passed:
-                winner = min(passed, key=lambda r: score(r["measurement"]))
+                target = max(p["sessions"] for r, p in plans if r["id"] == row["id"])
+                qualified = [item for item in passed if item["profile"]["sessions"] == target]
+                winner = min(qualified or passed, key=lambda r: score(r["measurement"]))
                 recipe = dict(
                     winner,
                     model=model,
                     measured_at=int(time.time()),
+                    target_sessions=target,
+                    target_verified=bool(qualified),
                     api_model=winner["profile"]["api_model"],
                     context=winner["profile"]["context"],
                     harnesses=row["harnesses"],
                     signature=row["signature"],
                 )
+                previous = row.get("recipe") or {}
+                history = [*previous.get("tested", []), *passed]
+                if previous.get("profile") and previous.get("measurement"):
+                    history.insert(0, {k: previous[k] for k in ("profile","measurement")})
+                recipe["tested"] = list({item["profile"]["id"]: item for item in history}.values())
                 write_json(STATE / "recipes" / (row["signature"] + ".json"), recipe)
                 progress("Saved recipe", row["label"] + " · " + winner["profile"]["id"])
                 successes.append(recipe)

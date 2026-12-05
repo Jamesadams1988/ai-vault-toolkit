@@ -4,6 +4,7 @@ from contextvars import ContextVar
 import json
 import os
 import re
+import subprocess
 import time
 from http.client import HTTPException
 from pathlib import Path
@@ -12,7 +13,7 @@ from urllib.parse import urlsplit
 import library
 from atomic_files import write_json
 
-COMMANDS = ("track-optimize", "optimization-status", "advisor", "harnesses")
+COMMANDS = ("optimization-plan", "track-optimize", "optimization-status", "advisor", "harnesses")
 _current = ContextVar("optimization_run", default=None)
 
 
@@ -21,6 +22,13 @@ def add_arguments(sub):
     run.add_argument("model")
     run.add_argument("--engine", default="auto")
     run.add_argument("--context", type=int, default=2048)
+    run.add_argument("--sessions", type=int, default=1)
+    run.add_argument("--candidate", action="append")
+    plan = sub.add_parser("optimization-plan")
+    plan.add_argument("model")
+    plan.add_argument("--engine", default="auto")
+    plan.add_argument("--context", type=int, default=2048)
+    plan.add_argument("--sessions", type=int, default=1)
     run.add_argument("--timeout", type=int, default=120)
     run.add_argument("--run-id", required=True)
     sub.add_parser("optimization-status").add_argument("id", nargs="?", default="latest")
@@ -28,6 +36,7 @@ def add_arguments(sub):
     advisor.add_argument("--endpoint")
     advisor.add_argument("--model")
     advisor.add_argument("--off", action="store_true")
+    advisor.add_argument("--omarchy", action="store_true")
     sub.add_parser("harnesses")
 
 
@@ -42,9 +51,15 @@ def endpoint_port(endpoint):
 
 def advisor_config(args=None):
     path = library.STATE / "advisor.json"
-    if args is not None and (args.off or args.model is not None or args.endpoint is not None):
+    if args is not None and (args.off or getattr(args, "omarchy", False) or args.model is not None or args.endpoint is not None):
         if args.off:
             data = {}
+        elif getattr(args, "omarchy", False):
+            from desktop_advisor import discover
+            desktop = discover()
+            if not desktop["available"]:
+                raise ValueError(desktop["reason"])
+            data = {"source":"omarchy"}
         else:
             endpoint_port(args.endpoint or "")
             model = (args.model or "").strip()
@@ -70,31 +85,67 @@ def progress(stage, message, **details):
     if current is None:
         return
     current["stage"] = stage
+    if stage == "Plan":
+        current["loops_total"] = details["loops_total"]
+        current["ceiling"] = details["ceiling"]
+    if stage == "Benchmark":
+        current.setdefault("comparisons", []).append(dict(details, status="running"))
+    if stage in ("Measured", "Trial failed") and current.get("comparisons") and "loop" in details:
+        row = current["comparisons"][-1]
+        row.update(status="passed" if stage == "Measured" else "failed", measurement=details.get("measurement"), note=message)
     current["events"].append(dict(time=time.time(), stage=stage, message=message, **details))
     write_json(run_path(current["id"]), current)
 
 
 def explain(outcome):
-    from recipe_trials import request
-
-    current = _current.get()
     advisor = advisor_config()
     if not advisor:
         return
-    trials = [dict(engine=t["engine"], status=t["status"], speed=(t.get("measurement") or {}).get("tokens_per_second"),
-                   context=(t.get("profile") or {}).get("context")) for t in outcome.get("trials", [])]
-    prompt = "Explain these local inference benchmark results in two sentences. Use only the measurements given. " + json.dumps(trials)
-    current["conversation"] = [dict(role="user", text=prompt)]
-    progress("Advisor", "Asking " + advisor["model"] + " to summarize the recorded trials.")
+    trials = []
+    for trial in outcome.get("trials", []):
+        profile, measured = trial.get("profile") or {}, trial.get("measurement") or {}
+        trials.append(dict(engine=trial["engine"], status=trial["status"], context_per_session=profile.get("context"),
+                           sessions=profile.get("sessions"), batch=profile.get("batch"), cpu_only=profile.get("cpu_only", False),
+                           total_tokens_per_second=measured.get("tokens_per_second"), gpu_mib=measured.get("gpu_required_mib"),
+                           elapsed_seconds=measured.get("elapsed_seconds")))
+    prompt = "Explain the measured trade-offs between these local inference trials in two sentences. " + json.dumps(trials)
+    consult(prompt, advisor)
+
+
+def explain_plan(model, engine, context, sessions, candidates):
+    advisor = advisor_config()
+    if not advisor:
+        return
+    from recipes import plan
+    available = plan(model, engine, context, sessions)
+    chosen = [{k: c.get(k) for k in ("label", "engine", "context", "sessions")}
+              for c in available["candidates"] if c["id"] in candidates]
+    params = dict(model=model, engine=engine, context_per_session=context, sessions=sessions, candidates=chosen)
+    consult("Explain in two short sentences what this A/B trial will compare. It has not run yet. "
+            "Use only these settings: " + json.dumps(params), advisor)
+
+
+def consult(prompt, advisor):
+    from recipe_trials import request
+    from desktop_advisor import complete, discover
+    current = _current.get()
+    desktop = discover() if advisor.get("source") == "omarchy" else {}
+    name = desktop.get("model") or desktop.get("name") or advisor.get("model") or "Omarchy default"
+    current["conversation"].append(dict(role="user", text=prompt))
+    progress("Advisor", "Asking " + name + " about this comparison.")
     try:
-        data = request(endpoint_port(advisor["endpoint"]), "/v1/chat/completions",
-                       dict(model=advisor["model"], messages=[dict(role="user", content=prompt)],
-                            max_tokens=350, stream=False), timeout=40)
-        reply = data["choices"][0]["message"]["content"]
+        if advisor.get("source") == "omarchy":
+            reply = complete(prompt, desktop)
+        else:
+            data = request(endpoint_port(advisor["endpoint"]), "/v1/chat/completions",
+                           dict(model=name, messages=[dict(role="user", content=prompt)],
+                                max_tokens=350, stream=False), timeout=40)
+            reply = data["choices"][0]["message"]["content"]
         if not isinstance(reply, str) or not reply.strip():
             raise ValueError("The advisor returned no text.")
-        current["conversation"].append(dict(role="assistant", model=advisor["model"], text=reply.strip()[:12000]))
-    except (OSError, HTTPException, ValueError, KeyError, IndexError, TypeError) as error:
+        current["conversation"].append(dict(role="assistant", model=name, text=reply.strip()[:12000]))
+        write_json(run_path(current["id"]), current)
+    except (OSError, HTTPException, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError) as error:
         progress("Advisor", "Advisor unavailable: " + str(error)[:400])
 
 
@@ -116,7 +167,10 @@ def track(args):
     try:
         progress("Preflight", "Checking the engine, model files and available memory.")
         write_json(run_dir() / "latest.json", {"id": args.run_id})
-        result = recipes.optimize(args.model, args.engine, args.context, args.timeout)
+        if getattr(args, "candidate", None):
+            explain_plan(args.model, args.engine, args.context, args.sessions, args.candidate)
+        result = recipes.optimize(args.model, args.engine, args.context, args.timeout,
+                                  getattr(args, "sessions", 1), getattr(args, "candidate", None))
         explain(result)
         data["status"] = "failed" if result.get("error") else "complete"
         data["result"] = result
@@ -131,6 +185,9 @@ def track(args):
 
 
 def run(args):
+    if args.action == "optimization-plan":
+        from recipes import plan
+        return plan(args.model, args.engine, args.context, args.sessions)
     if args.action == "track-optimize":
         return track(args)
     if args.action == "harnesses":

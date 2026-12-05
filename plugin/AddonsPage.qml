@@ -131,7 +131,9 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         spacing: 9
+        PaneOrder { scope:"addons.columns"; panes:[adapterFiles,inspect]; titles:["Adapters","Compatibility"] }
         ColumnLayout {
+            id: adapterFiles
             visible: page.wide || !page.candidate
             Layout.fillWidth: true
             Layout.fillHeight: true

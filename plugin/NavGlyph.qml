@@ -43,6 +43,9 @@ Canvas {
                 line([19, i, 22, i]);
             }
             break;
+        case "unlocked":
+            c.beginPath(); c.arc(12,9,4,Math.PI,1.95*Math.PI); c.stroke();
+            c.strokeRect(5,11,14,10); line([8,9,8,11]); line([12,14,12,17]); break;
         case "protected":
             c.beginPath();
             c.arc(12, 9, 4, Math.PI, 2 * Math.PI);

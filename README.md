@@ -2,17 +2,18 @@
 
 Find an AI model that fits your computer, download it, and use it locally. The Vault includes an Omarchy desktop panel and a Linux command-line tool.
 
-![AI Vault showing a selected launch recipe, running instances and a vertical GPU capacity display](docs/preview.png)
+![AI Vault’s combined live dashboard with charts, measured launch recipes, a running instance and a banded memory cylinder](docs/preview.png)
 
-*Captured from the running Omarchy plugin.* [Live monitoring](docs/live-preview.png) · [Native interface gallery](docs/interface-gallery.jpg)
+*Captured from the installed Omarchy plugin.* [Live dashboard](docs/live-preview.png) · [Native interface gallery](docs/interface-gallery.jpg)
 
 ## Use the panel
 
-- **Capacity** puts downloaded models on the left, launch recipes and running instances in the center, and the memory pillar on the right. Select a model or drag it onto the pillar. Compare sessions, tokens per session, tested speed and memory, then choose **Launch instance**. The preview shows the remaining capacity or shortfall. Click a running band to inspect its instance, or save a workspace to restore several instances together.
-- **My models** includes models from connected folders and identifies partial, offline or external files. Choose **Enable in Vault** on a supported standalone local GGUF to verify it in place. Open a model to inspect its files, change settings, browse matching LoRAs or run **Auto optimize**. The optimization screen records each trial, its measured result and the saved recipe.
-- **Live** plots sampled memory and throughput. Choose a 1, 5, 15 or 30 minute window. Pause and rewind to inspect a past sample. The history grows while the panel is open. Missing readings appear as unavailable.
-- **Find** opens on Hugging Face with an empty search. Browse by task, filter to models estimated to fit the local hardware, or include larger models. Inspect a model to browse published files, quantizations, declared context, related models, card images and base-specific LoRAs. The bandwidth estimate is an idealized ceiling for eligible models. Measured speed comes from an actual run.
-- **Settings** controls appearance, model colors, a flat pillar or slim vertical bar, and the Live widgets. **Harnesses** describes installed and available tools. **Storage** connects existing model folders, sets the destination for future downloads and can clear Vault-managed scratch files on unload. **Default LLM** optionally selects a local model to explain benchmark results. **Compact** opens a small desktop-bar panel.
+- **Live & capacity** opens with memory and throughput charts above your library, running instances and GPU cylinder. Pause and rewind up to 30 minutes of recorded samples. Select or drop a model to compare recipes by sessions, context, memory and speed. Red recipes show the shortfall before you select one. If the measured recipes exceed capacity, inspect a lower-context or offload proposal and test it. A saved workspace has its own card with its instances, launch controls and ordering.
+- **My models** groups local downloads into expandable task categories. Search to find a model across all groups. Supported standalone GGUFs from connected folders can be verified and enabled in place.
+- **Find** searches Hugging Face from a blank query. The task and filter menus open over the results. Inspect published files, quantizations, context, related models and base-specific LoRAs.
+- **Auto optimize** opens a plan. Choose a workload, set the sessions and tokens per session, then select the configurations to compare. **Start comparison** runs the trials. Follow the current stage, throughput per trial, successful recipes and any available hardware ceiling. A tested short benchmark applies to the workload shown.
+- **Settings** controls appearance, model colors, a rounded cylinder or vertical bar, and chart visibility. **Harnesses** shows installed and available tools, artwork, pros, cons and sourced user reports. Install a supported system package or open the publisher’s guide. **Storage** manages download and library folders and optional scratch cleanup. **Default LLM** selects a local endpoint or a supported Omarchy default coding agent to advise on benchmark plans and results.
+- **Unlock layout** in the footer to move the labeled handles or use their arrows. Lock the layout when finished. Each group keeps its order across restarts.
 
 Capacity, protected headroom, runtime budgets and on-disk sizes use decimal GB (one billion bytes). Hardware settings also show the original driver reading. On a GeForce RTX 3090, the advertised 24 GB corresponds to 25.8 decimal GB in this view. [NVIDIA specifications](https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/rtx-3090/)
 
@@ -60,4 +61,4 @@ omarchy plugin enable local.ai-vault
 omarchy bar set local.ai-vault controller "$PWD/vault/ai-vault"
 ```
 
-Open **AV** on the bar. **Capacity** is the starting view. Open **Find** for your first download.
+Open **AV** on the bar. **Live & capacity** is the starting view. Open **Find** for your first download.

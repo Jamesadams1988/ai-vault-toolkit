@@ -55,7 +55,11 @@ For archives containing benchmarks made on this computer, pass `--local-measurem
 
 A connected standalone GGUF chat model can be enabled in place. The controller checks its header, records a SHA-256 digest and offers local optimization. Other file types remain visible in the library.
 
-The plugin uses `track-optimize MODEL --engine llama --run-id RUN_IDENTIFIER` to record stages and real trial results. Inspect the newest run with `ai-vault optimization-status latest`. Under **Settings → Default LLM**, optionally select a local OpenAI-compatible endpoint and model. The optimizer runs the benchmarks directly. When an advisor is configured, its prompt and reply appear in the optimization view.
+Use `optimization-plan MODEL --engine llama --context 4096 --sessions 2` for eligible comparisons and candidate IDs. Pass the desired IDs as repeated `--candidate ID` options to `track-optimize`, along with the same model, engine, sessions, context and a unique `--run-id`. Inspect progress with `optimization-status latest`. Multi-session llama.cpp trials verify overlapping serving slots and report total throughput. Hardware rooflines describe ideal single-stream bandwidth on supported models. Unmeasured alternatives require a successful trial before launch.
+
+**Settings → Default LLM** can follow Omarchy’s supported desktop agent or a local OpenAI-compatible endpoint. With an advisor enabled, the planned comparison and resulting measurements are sent to the selected provider and the conversation appears in the run. The benchmark controller executes the selected configurations and measures them locally.
+
+**Settings → Harnesses** offers native installation for listed packages available through the host’s Arch package manager. Installation opens a terminal with a package review and the usual system authentication. Other tools link to the publisher’s setup instructions.
 
 ## Strata and other text engines
 

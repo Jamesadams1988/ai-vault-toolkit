@@ -63,7 +63,9 @@ ColumnLayout {
         RowLayout {
             width: scroll.availableWidth
             spacing: 12
+            PaneOrder {scope:"detail.columns"; panes:[detailSidebar,detailBody]; titles:["Capacity","Model details"]}
             ColumnLayout {
+                id: detailSidebar
                 visible: detailPage.sidebar
                 Layout.fillWidth: true
                 Layout.preferredWidth: 25
@@ -89,6 +91,7 @@ ColumnLayout {
                 }
             }
             ColumnLayout {
+                id: detailBody
                 Layout.fillWidth: true
                 Layout.preferredWidth: 75
                 Layout.alignment: Qt.AlignTop
@@ -96,7 +99,7 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true
                     VaultUi.Action {
-                        text: "←  Back to " + (({"capacity":"Capacity", "live":"Live", "find":"Find"})[vault.detailOrigin] || "My models")
+                        text: "←  Back to " + (({"capacity":"Live & capacity", "live":"Live & capacity", "find":"Find"})[vault.detailOrigin] || "My models")
                         selected: true
                         implicitHeight: 32
                         onClicked: vault.backFromDetail()
@@ -200,12 +203,16 @@ ColumnLayout {
                     columns: detailPage.split ? 2 : 1
                     columnSpacing: 12
                     rowSpacing: 10
+                    PaneOrder {scope:"detail.configuration"; panes:[configColumn,loadCard]; titles:["Settings","Launch preview"]}
                     ColumnLayout {
+                        id: configColumn
+                        PaneOrder {scope:"detail.tools"; panes:[configCard,clientsCard]; titles:["Configuration","Chat tools"]}
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignTop
                         Layout.preferredWidth: detailPage.split ? 52 : 1
                         spacing: 8
                         ModelUi.Panel {
+                            id: configCard
                             ColumnLayout {
                                 anchors.fill: parent
                                 spacing: 8
@@ -384,6 +391,7 @@ ColumnLayout {
                             }
                         }
                         ModelUi.Panel {
+                            id: clientsCard
                             visible: detailPage.supportedClients.length > 0
                             padding: 9
                             ColumnLayout {
@@ -410,6 +418,7 @@ ColumnLayout {
                         }
                     }
                     ModelUi.Panel {
+                        id: loadCard
                         Layout.alignment: Qt.AlignTop
                         Layout.preferredWidth: detailPage.split ? 46 : -1
                         tint: vault.modelColor(vault.selectedId)

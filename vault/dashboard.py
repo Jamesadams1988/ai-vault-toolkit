@@ -29,7 +29,7 @@ def add_arguments(sub):
         dest="operation", required=True
     )
     workspaces.add_parser("list")
-    for command in ("save", "restore", "delete"):
+    for command in ("save", "restore", "delete", "move-up", "move-down"):
         workspaces.add_parser(command).add_argument("name")
 
 
@@ -145,7 +145,10 @@ def choices(model, device, profiles):
     best = recipes.preferred(engines)
     for engine in sorted(engines, key=lambda e: e["id"] != best):
         if engine.get("available") and engine.get("recipe"):
-            result.append((engine["id"], engine["recipe"]["profile"]))
+            winner = engine["recipe"]["profile"]
+            result.append((engine["id"], winner))
+            result.extend((engine["id"], trial["profile"]) for trial in engine["recipe"].get("tested", [])
+                          if trial["profile"]["id"] != winner["id"])
     native = model["harnesses"][0]
     native_option = next((e for e in engines if e["id"] == native), {})
     if (
@@ -288,13 +291,20 @@ def extend_dashboard(status, device, left, cap):
             continue
         candidates, engines = choices(model, device, model["profiles"])
         measurements = {
-            (e["id"], e["recipe"]["profile"]["id"]): e["recipe"].get("measurement", {})
+            (e["id"], trial["profile"]["id"]): trial.get("measurement", {})
             for e in engines if e.get("recipe") and e["recipe"].get("profile")
+            for trial in [e["recipe"], *e["recipe"].get("tested", [])]
         }
         model["load_profiles"] = [
             dict(engine=e, profile=p, preview=projection(p, left, cap), measurement=measurements.get((e, p["id"]), {}))
             for e, p in candidates
         ]
+        if not any(choice["preview"]["state"] == "fits" for choice in model["load_profiles"]):
+            from recipe_forecast import suggestions
+            if any(e["id"] == "llama" and e.get("can_optimize") for e in engines):
+                model["fit_suggestions"] = suggestions(model, model["load_profiles"],
+                    cap.get("available_mib") if cap.get("pool") == "gpu" else None, room(left, "host"),
+                    adapter_attached=any(e.get("adapter_attached") for e in engines))
         if candidates:
             engine, profile = candidates[0]
             model.update(
@@ -459,20 +469,30 @@ def workspace_command(args):
                 raise ValueError("Workspace not found.")
             return restore_locked(target)
     with library.lock():
-        existing = workspace_list()
-        rows = [w for w in existing if w["name"] != name]
+        rows = workspace_list()
+        index = next((i for i, row in enumerate(rows) if row["name"] == name), None)
         if args.operation == "save":
             active = save_instances()
             if not active:
                 raise ValueError("Load at least one model before saving a workspace.")
-            rows.append(dict(name=name, instances=active))
-        write_json(
-            workspace_path(),
-            dict(workspaces=sorted(rows, key=lambda w: w["name"].casefold())),
-        )
-        return dict(
-            message=("Saved " if args.operation == "save" else "Deleted ") + name
-        )
+            record = dict(name=name, instances=active)
+            if index is None:
+                rows.append(record)
+            else:
+                rows[index] = record
+            verb = "Saved"
+        elif args.operation == "delete":
+            if index is not None:
+                rows.pop(index)
+            verb = "Deleted"
+        else:
+            if index is None:
+                raise ValueError("Workspace not found.")
+            destination = max(0, min(len(rows) - 1, index + (-1 if args.operation == "move-up" else 1)))
+            rows.insert(destination, rows.pop(index))
+            verb = "Moved"
+        write_json(workspace_path(), dict(workspaces=rows))
+        return dict(message=verb + " " + name)
 
 
 def run(args):

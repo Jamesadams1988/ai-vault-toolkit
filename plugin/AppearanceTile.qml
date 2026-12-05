@@ -7,7 +7,7 @@ Controls.Button {
     id: tile
     required property string kind
     required property bool chosen
-    property bool diagram: kind === "bar" || kind === "pillar"
+    property bool diagram: kind === "bar" || kind === "cylinder"
     text: kind === "bar" ? "Stacked bar" : kind[0].toUpperCase() + kind.slice(1)
     implicitHeight: diagram ? 68 : 96
     padding: 5
@@ -39,11 +39,17 @@ Controls.Button {
                 function pillar(x, y, ww, hh) {
                     const bands = [[.00,.29,colors[0]],[.29,.22,colors[1]],[.51,.12,colors[2]],[.63,.22,"#26343f"],[.85,.15,"#768493"]];
                     for (const band of bands) {
-                        c.fillStyle = band[2];
-                        c.fillRect(x, y + hh * (1 - band[0] - band[1]), ww, hh * band[1] - .5);
+                        const top = y + hh*(1-band[0]-band[1]), bottom = y + hh*(1-band[0]);
+                        const depth = tile.kind === "bar" ? 0 : Math.max(2,ww*.12)
+                        c.beginPath(); c.moveTo(x,top);
+                        c.bezierCurveTo(x,top+depth, x+ww,top+depth, x+ww,top);
+                        c.lineTo(x+ww,bottom);
+                        c.bezierCurveTo(x+ww,bottom+depth, x,bottom+depth, x,bottom);
+                        c.closePath(); c.fillStyle = band[2]; c.fill(); c.strokeStyle="#45525d"; c.stroke();
                     }
-                    c.strokeStyle = "#6c7c88";
-                    c.strokeRect(x,y,ww,hh);
+                    if (tile.kind !== "bar") {
+                        c.beginPath(); c.ellipse(x,y-ww*.08,ww,ww*.16); c.fillStyle="#657381"; c.fill(); c.stroke()
+                    }
                 }
                 if (tile.diagram) {
                     pillar(w * .15,h * .08,tile.kind === "bar" ? w * .065 : w * .20,h * .80);

@@ -10,9 +10,11 @@ Rectangle {
     color: Theme.bg
     radius: 9
     clip: true
-    readonly property var sections: [["capacity", "Capacity"], ["library", "My models"], ["live", "Live"], ["find", "Find"], ["settings", "Settings"]]
-    readonly property var destinations: ["capacity", "live", "find", "library", "addons", "settings", "optimization"]
-    readonly property var pageFiles: ["CapacityPage.qml", "LivePage.qml", "FindPage.qml", "LibraryPage.qml", "AddonsPage.qml", "AppearancePage.qml", "OptimizationPage.qml"]
+    property alias arrangementLayer: layoutOverlay
+    property bool layoutUnlocked: false
+    readonly property var sections: [["capacity", "Live & capacity"], ["library", "My models"], ["find", "Find"], ["settings", "Settings"]]
+    readonly property var destinations: ["capacity", "find", "library", "addons", "settings", "optimization"]
+    readonly property var pageFiles: ["CapacityPage.qml", "FindPage.qml", "LibraryPage.qml", "AddonsPage.qml", "AppearancePage.qml", "OptimizationPage.qml"]
     property string pendingInspection: ""
     function inspectWhenReady(page) {
         if (page && pendingInspection) {
@@ -22,8 +24,8 @@ Rectangle {
     }
     function inspectLive(instanceId) {
         pendingInspection = instanceId
-        vault.go("live")
-        const loader = pageLoaders.itemAt(1)
+        vault.go("capacity")
+        const loader = pageLoaders.itemAt(0)
         if (loader) inspectWhenReady(loader.item)
     }
     readonly property bool narrow: width < 930
@@ -154,7 +156,7 @@ Rectangle {
                         if (selected && source.toString() === "")
                             setSource(Qt.resolvedUrl(modelData), {vault: surface.vault})
                     }
-                    onLoaded: if (index === 1) surface.inspectWhenReady(item)
+                    onLoaded: if (index === 0) surface.inspectWhenReady(item)
                     onSelectedChanged: ensurePage()
                     Component.onCompleted: ensurePage()
                     Connections {
@@ -197,7 +199,7 @@ Rectangle {
             }
         }
         Item {
-            visible:!vault.compactPanel && surface.width>520
+            visible:!vault.compactPanel
             Layout.fillWidth:true;implicitHeight:30
             Surface {anchors.fill:parent;radius:4;halo:false}
             RowLayout {
@@ -211,14 +213,30 @@ Rectangle {
                 Divider {visible:surface.width>730}
                 VaultUi.Hint {visible:surface.width>730;text:vault.formatMemory((vault.inventory.capacity || {}).budget_mib)+" model budgets"}
                 Divider {}
-                VaultUi.Hint {text:vault.formatMemory((vault.inventory.capacity || {}).reserve_mib)+" protected"}
+                VaultUi.Hint {visible:surface.width>650;text:vault.formatMemory((vault.inventory.capacity || {}).reserve_mib)+" protected"}
                 Divider {}
                 VaultUi.Hint {text:vault.formatMemory((vault.inventory.capacity || {}).available_mib)+" available"}
                 VaultUi.Hint {visible:surface.width>1080 && typeof (vault.inventory.hardware || {}).utilization === "number";text:(vault.inventory.hardware || {}).utilization+"% GPU"}
                 Rectangle {width:6;height:6;radius:3;color:vault.statusError?Theme.red:vault.runningModels.length?Theme.cyan:Theme.muted}
                 VaultUi.Hint {text:vault.statusError?"Offline":!vault.inventory.capacity?"Connecting…":vault.runningModels.length?"Live · "+vault.runningModels.length+" running":"Idle · 0 running";font.pixelSize:11}
+                VaultUi.Action {
+                    text: surface.layoutUnlocked ? "Lock layout" : "Unlock layout"
+                    glyph: surface.layoutUnlocked ? "unlocked" : "protected"
+                    selected: surface.layoutUnlocked
+                    implicitHeight: 24; topPadding: 1; bottomPadding: 1
+                    onClicked: surface.layoutUnlocked = !surface.layoutUnlocked
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: "Drag a card handle onto another card or use its arrows."
+                }
             }
         }
+    }
+
+    Item {
+        id: layoutOverlay
+        anchors.fill: parent
+        z: 12
+        readonly property bool editing: surface.layoutUnlocked && !vault.compactPanel && surface.visible
     }
 
     Component {

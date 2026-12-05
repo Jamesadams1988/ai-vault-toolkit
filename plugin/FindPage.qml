@@ -1,15 +1,16 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls.Basic as Controls
 import "style"
+import "ModelTasks.js" as Tasks
 
 ColumnLayout {
     id: page
     required property var vault
     property string selectedKey: ""
     property string selectedFile: ""
-    property bool advanced: false
     readonly property bool wide: width >= 710
-    readonly property var categories: [["All tasks", ""], ["Text generation", "text-generation"], ["Vision + text", "image-text-to-text"], ["Text to image", "text-to-image"], ["Text to video", "text-to-video"], ["Text to speech", "text-to-speech"], ["Speech recognition", "automatic-speech-recognition"], ["Embeddings", "feature-extraction"], ["Summarization", "summarization"], ["Translation", "translation"], ["Question answering", "question-answering"]]
+    readonly property var categories: Tasks.choices
     readonly property var sorts: [["Most downloaded", "downloads"], ["Most liked", "likes"], ["Trending", "trendingScore"], ["Recently updated", "lastModified"]]
     readonly property var groups: {
         const grouped = new Map();
@@ -128,6 +129,8 @@ ColumnLayout {
         spacing: 5
         DiscoveryChoice {
             visible: vault.source === "hub"
+            id: taskChoice
+            multiple: true
             field: "Task"
             choices: page.categories
             currentValue: vault.findFilters.task || ""
@@ -149,10 +152,73 @@ ColumnLayout {
             }
         }
         VaultUi.Action {
+            id: advancedButton
             visible: vault.source === "hub"
             text: "Filters"
-            selected: page.advanced
-            onClicked: page.advanced = !page.advanced
+            selected: advancedPopup.opened || !!(vault.findFilters.library || vault.findFilters.license || vault.findFilters.author || vault.findFilters.language)
+            onClicked: advancedPopup.opened ? advancedPopup.close() : advancedPopup.open()
+            onVisibleChanged: if (!visible) advancedPopup.close()
+            Controls.Popup {
+                id: advancedPopup
+                property string library: ""
+                property string license: ""
+                y: advancedButton.height + 3
+                width: Math.min(page.width - 12, 380)
+                implicitHeight: advancedBody.implicitHeight + topPadding + bottomPadding
+                focus: true
+                margins: 6
+                padding: 11
+                closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutsideParent
+                onAboutToShow: {
+                    library = vault.findFilters.library || ""
+                    license = vault.findFilters.license || ""
+                    publisher.text = vault.findFilters.author || ""
+                    language.text = vault.findFilters.language || ""
+                }
+                background: Rectangle { color: Theme.panel; radius: 8; border.color: Theme.line }
+                contentItem: ColumnLayout {
+                    id: advancedBody
+                    spacing: 6
+                    VaultUi.Section { text: "Search filters" }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        DiscoveryChoice {
+                            Layout.fillWidth: true; field: "Library"
+                            choices: [["All libraries", ""], ["GGUF", "gguf"], ["Transformers", "transformers"], ["Diffusers", "diffusers"], ["MLX", "mlx"], ["PEFT", "peft"]]
+                            currentValue: advancedPopup.library
+                            onPicked: value => advancedPopup.library = value
+                        }
+                        DiscoveryChoice {
+                            Layout.fillWidth: true; field: "License"
+                            choices: [["All licenses", ""], ["Apache 2.0", "apache-2.0"], ["MIT", "mit"], ["OpenRAIL", "openrail"], ["CC BY 4.0", "cc-by-4.0"]]
+                            currentValue: advancedPopup.license
+                            onPicked: value => advancedPopup.license = value
+                        }
+                    }
+                    VaultUi.Search { id: publisher; Layout.fillWidth: true; implicitHeight: 32; placeholderText: "Publisher" }
+                    VaultUi.Search { id: language; Layout.fillWidth: true; implicitHeight: 32; placeholderText: "Language code"; onAccepted: applyButton.clicked() }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        VaultUi.Action {
+                            text: "Clear filters"; quiet: true
+                            onClicked: { advancedPopup.library = ""; advancedPopup.license = ""; publisher.clear(); language.clear() }
+                        }
+                        Item { Layout.fillWidth: true }
+                        VaultUi.Action {
+                            id: applyButton
+                            text: "Apply filters"; primary: true
+                            onClicked: {
+                                vault.findFilters = Object.assign({}, vault.findFilters, {
+                                    library: advancedPopup.library, license: advancedPopup.license,
+                                    author: publisher.text.trim(), language: language.text.trim()
+                                })
+                                advancedPopup.close()
+                                vault.search()
+                            }
+                        }
+                    }
+                }
+            }
         }
         VaultUi.Action {
             visible: vault.larger && vault.findText.toLowerCase() !== "strata"
@@ -160,51 +226,16 @@ ColumnLayout {
             onClicked: vault.findStrata()
         }
     }
-    Flow {
-        Layout.fillWidth: true
-        spacing: 5
-        visible: page.advanced && vault.source === "hub"
-        DiscoveryChoice {
-            field: "Library"
-            choices: [["All libraries", ""], ["GGUF", "gguf"], ["Transformers", "transformers"], ["Diffusers", "diffusers"], ["MLX", "mlx"], ["PEFT", "peft"]]
-            currentValue: vault.findFilters.library || ""
-            onPicked: value => vault.setFindFilter("library", value)
-        }
-        DiscoveryChoice {
-            field: "License"
-            choices: [["All licenses", ""], ["Apache 2.0", "apache-2.0"], ["MIT", "mit"], ["OpenRAIL", "openrail"], ["CC BY 4.0", "cc-by-4.0"]]
-            currentValue: vault.findFilters.license || ""
-            onPicked: value => vault.setFindFilter("license", value)
-        }
-        VaultUi.Search {
-            width: 150
-            implicitHeight: 30
-            text: vault.findFilters.author || ""
-            placeholderText: "Publisher"
-            Accessible.name: placeholderText
-            onTextEdited: vault.findFilters = Object.assign({}, vault.findFilters, {
-                author: text.trim()
-            })
-            onAccepted: vault.search()
-        }
-        VaultUi.Search {
-            width: 130
-            implicitHeight: 30
-            text: vault.findFilters.language || ""
-            placeholderText: "Language code"
-            Accessible.name: placeholderText
-            onTextEdited: vault.findFilters = Object.assign({}, vault.findFilters, {
-                language: text.trim()
-            })
-            onAccepted: vault.search()
-        }
-    }
     VaultUi.Rule {}
     RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         spacing: 9
+        PaneOrder {
+            scope: "find.columns"; panes: [resultPane,info]; titles: ["Matches","Model inspection"]
+        }
         ColumnLayout {
+            id: resultPane
             visible: page.wide || !page.row
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -213,7 +244,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 VaultUi.Section {
                     Layout.fillWidth: true
-                    text: vault.finding ? "Searching…" : !vault.findSubmitted ? "Browse by task" : page.groups.length + (page.groups.length === 1 ? " model" : " models")
+                    text: vault.finding ? "Searching…" : !vault.findSubmitted ? "Explore Hugging Face" : page.groups.length + (page.groups.length === 1 ? " model" : " models")
                 }
                 VaultUi.Action {
                     visible: vault.source === "hub" && vault.findSubmitted && !vault.finding && vault.findLimit < 32 && !vault.findText.includes("/")
@@ -221,23 +252,13 @@ ColumnLayout {
                     onClicked: vault.search(vault.findLimit + 8)
                 }
             }
-            VaultUi.Hint {
-                visible: !vault.findSubmitted
-                text: "Search a name or choose a task."
-                Layout.fillWidth: true
-            }
             Flow {
                 visible: !vault.findSubmitted && vault.source === "hub"
                 Layout.fillWidth: true
-                spacing: 6
-                Repeater {
-                    model: page.categories.slice(1)
-                    VaultUi.Action {
-                        required property var modelData
-                        text: modelData[0]
-                        onClicked: vault.setFindFilter("task", modelData[1])
-                    }
-                }
+                spacing: 5
+                VaultUi.Action { text: "Choose tasks"; glyph: "find"; onClicked: taskChoice.openMenu() }
+                VaultUi.Action { text: "Trending models"; onClicked: vault.setFindFilter("sort","trendingScore") }
+                VaultUi.Action { text: "Recently updated models"; onClicked: vault.setFindFilter("sort","lastModified") }
             }
             VaultUi.Hint {
                 Layout.fillWidth: true

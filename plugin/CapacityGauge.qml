@@ -50,7 +50,7 @@ ColumnLayout {
         add("Available", remaining, Theme.cyan, "free")
         add("Protected", capacity.reserve_mib, Theme.muted, "reserve")
         // Pin protected memory to the top. Overcommitted bands keep their real budget in the
-        // legend; only the portion inside the model limit can occupy space in the pillar.
+        // legend; only the portion inside the model limit can fill the vessel.
         let used = 0
         for (const p of items) {
             p.start = p.role === "reserve" ? modelLimit : used
@@ -70,19 +70,23 @@ ColumnLayout {
         Canvas {
             id: surface
             objectName: "capacityBandDrawing"
-            readonly property real vesselWidth: Math.max(5, Math.min(width - 4, gauge.bar ? (gauge.compact ? 15 : 33) : Math.max(45, Math.min(114, width * .40))))
+            readonly property real vesselWidth: gauge.bar ? Math.min(width - 2, gauge.compact ? 18 : 40) :
+                Math.max(10, Math.min(width * .78, width - (gauge.labels && width >= 155 ? 82 : 12), height * 1.16))
             readonly property real leftEdge: Math.round((width - vesselWidth) / 2)
-            readonly property real topEdge: gauge.compact ? 2 : 9
+            readonly property real rimHeight: gauge.bar ? 0 : Math.max(3, Math.min(18, vesselWidth * .085))
+            readonly property real topEdge: (gauge.compact ? 2 : 7) + rimHeight
             readonly property real vesselHeight: Math.max(1, height - 2 * topEdge)
             anchors.fill: parent
-            property var styleKey: [gauge.parts, gauge.total, gauge.bar, gauge.labels, gauge.short, Theme.bg, Theme.text, Theme.line, vesselWidth]
+            property var styleKey: [gauge.parts, gauge.total, gauge.bar, gauge.labels, gauge.short, Theme.bg, Theme.text, Theme.line, Theme.glow, vesselWidth]
             onStyleKeyChanged: requestPaint()
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
             function bandAt(px, py) {
-                if (!gauge.total || px < leftEdge || px > leftEdge + vesselWidth ||
-                    py < topEdge || py > topEdge + vesselHeight) return null
-                const fraction = 1 - (py - topEdge) / vesselHeight
+                if (!gauge.total || px < leftEdge || px > leftEdge + vesselWidth) return null
+                const radiusX = (px - leftEdge) / vesselWidth * 2 - 1
+                const curve = rimHeight * Math.sqrt(Math.max(0, 1 - radiusX * radiusX))
+                const fraction = 1 - (py - topEdge - curve) / vesselHeight
+                if (fraction < 0 || fraction >= 1) return null
                 const amount = fraction * gauge.total
                 return gauge.parts.find(p => amount >= p.start && amount < p.end && !!p.model) || null
             }

@@ -265,6 +265,19 @@ class WorkspaceTests(unittest.TestCase):
         self.command("delete")
         self.assertEqual(self.command("list")["workspaces"], [])
 
+    def test_workspace_order_survives_updates(self):
+        for name in ("Audio", "Chat", "Vision"):
+            self.command("save", name)
+        self.command("move-up", "Vision")
+        self.command("save", "Vision")
+        self.command("move-up", "Audio")
+        self.assertEqual([w["name"] for w in self.command("list")["workspaces"]], ["Audio", "Vision", "Chat"])
+        self.command("move-down", "Audio")
+        self.command("delete", "Chat")
+        self.assertEqual([w["name"] for w in self.command("list")["workspaces"]], ["Vision", "Audio"])
+        with self.assertRaisesRegex(ValueError, "Workspace not found"):
+            self.command("move-down", "Missing")
+
     def test_preflight_and_rollback_leave_preexisting_instances_untouched(self):
         self.command("save")
         self.live.return_value = []

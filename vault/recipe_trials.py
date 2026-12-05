@@ -76,6 +76,49 @@ def import_ollama(model, p, port, folder, deadline):
         raise ValueError("Ollama import failed: " + (proc.stderr or proc.stdout)[-500:])
 
 
+def parallel_generation(port, p, deadline):
+    """Time a synchronized, bounded batch and verify simultaneous server slots."""
+    from threading import Barrier
+
+    sessions = p["sessions"]
+    slots = request(port, "/slots", timeout=remaining(deadline))
+    if len(slots) < sessions or any(slot.get("n_ctx", 0) < p["context"] for slot in slots[:sessions]):
+        raise ValueError("The server did not allocate the requested context to each session.")
+    gate = Barrier(sessions + 1)
+    def completion(slot):
+        gate.wait(timeout=remaining(deadline))
+        response = request(port, "/completion", {
+            "prompt": f"Session {slot}. Count upwards in English words from one.",
+            "id_slot": slot, "n_predict": min(128, p["context"] // 2),
+            "temperature": 0, "ignore_eos": True, "cache_prompt": False
+        }, timeout=remaining(deadline))
+        if response.get("id_slot") != slot or response.get("truncated") or not response.get("content"):
+            raise ValueError("A benchmark session did not finish in its assigned slot.")
+        tokens = response.get("tokens_predicted")
+        if type(tokens) is not int or tokens <= 0:
+            raise ValueError("The engine did not report generated tokens for each session.")
+        return tokens
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=sessions) as workers:
+        replies = [workers.submit(completion, slot["id"]) for slot in slots[:sessions]]
+        started = time.monotonic()
+        gate.wait(timeout=remaining(deadline))
+        peak = 1 if sessions == 1 else 0
+        while sessions > 1 and not all(reply.done() for reply in replies):
+            current = request(port, "/slots", timeout=remaining(deadline))
+            peak = max(peak, sum(bool(s.get("is_processing")) for s in current))
+            if peak >= sessions:
+                break
+            time.sleep(.003)
+        tokens = [reply.result(timeout=remaining(deadline)) for reply in replies]
+        elapsed = time.monotonic() - started
+    if peak < sessions:
+        raise ValueError(f"Only {peak} of {sessions} simultaneous sessions were observed.")
+    return dict(evidence="concurrent-short-prompt" if sessions > 1 else "short-prompt", output_tokens=sum(tokens), elapsed_seconds=elapsed,
+                sessions_verified=peak, allocated_context=p["context"],
+                tokens_per_second=round(sum(tokens) / elapsed, 3))
+
+
 def generate(model, p, port, folder, deadline):
     engine = p["recipe_engine"]
     if engine == "comfy":
@@ -129,6 +172,8 @@ def generate(model, p, port, folder, deadline):
         ("Hello", 2),
         ("Count upward from one in English words, separated by spaces.", 24),
     ):
+        if count != 2 and engine == "llama":
+            return parallel_generation(port, p, deadline)
         started = time.monotonic()
         data = request(
             port,

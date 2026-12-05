@@ -30,9 +30,10 @@ BarWidget {
     property string optimizationOrigin: "library"
     property bool optimizationWasDetail: false
     property var advisor: ({})
+    property var desktopDefault: ({})
     property var harnessDirectory: []
     property string harnessError: ""
-    function readSettings() { advisorRead.request(["advisor"]); catalogRead.request(["harnesses"]) }
+    function readSettings() { advisorRead.request(["advisor"]); desktopRead.request(["desktop-default"]); catalogRead.request(["harnesses"]) }
     function showLastOptimization() {
         optimizationOrigin = page
         optimizationWasDetail = modelDetail
@@ -212,10 +213,10 @@ BarWidget {
         search()
     }
     function go(destination) {
-        page = destination
+        page = destination === "live" ? "capacity" : destination
         if (page === "settings") readSettings()
         compactPanel = false
-        if (destination !== "capacity") clearPreview()
+        if (page !== "capacity") clearPreview()
         if (destination === "library") modelDetail = false
         if (destination === "find" && source === "catalog") search()
     }
@@ -296,16 +297,28 @@ BarWidget {
     function act(args, progress) {
         if (working) return
         feedback = ""
-        activity = progress
         if (args[0] === "optimize") {
+            function arg(key, fallback) { const i = args.indexOf(key); return i >= 0 ? args[i+1] : fallback }
             optimizationOrigin = page
             optimizationWasDetail = modelDetail
-            optimizationId = "run-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10)
-            optimizationRecord = {model:args[1], engine:args[3] || "auto", status:"starting", events:[]}
-            args = ["track-optimize"].concat(args.slice(1), ["--run-id", optimizationId])
+            optimizationId = ""
+            optimizationRecord = {status:"planning", model:args[1], engine:arg("--engine","auto"),
+                                  context:Number(arg("--context",2048)), sessions:Number(arg("--sessions",1))}
             page = "optimization"
             compactPanel = false
+            activity = ""
+            return
         }
+        activity = progress
+        actionJob.request(args)
+    }
+    function startOptimization(model, engineName, context, sessions, candidateIds) {
+        if (working || !candidateIds || !candidateIds.length) return
+        optimizationId = "run-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2,10)
+        optimizationRecord = {model:model, engine:engineName, context:context, sessions:sessions, status:"starting", events:[]}
+        const args = ["track-optimize",model,"--engine",engineName,"--context",String(context),
+                      "--sessions",String(sessions),"--run-id",optimizationId]
+        for (const id of candidateIds) args.push("--candidate",id)
         actionJob.request(args)
     }
     function download(row) {
@@ -327,6 +340,10 @@ BarWidget {
                 if (data.result) root.lastOptimization = Object.assign({}, data.result, {model:data.model, engine:data.engine})
             } else if (error && !root.working) root.feedback = error
         }
+    }
+    VaultRequest {
+        id: desktopRead; controller: root.controller; failureText: "Desktop default unavailable"
+        onFinished: (data,error) => root.desktopDefault = error ? {reason:error} : data
     }
     VaultRequest {
         id: advisorRead; controller: root.controller; failureText: "Advisor settings unavailable"
@@ -438,8 +455,8 @@ BarWidget {
     KeyboardPanel {
         id:panel
         anchorItem:icon;bar:root.bar;owner:root;open:root.opened
-        contentWidth: Math.min(root.compactPanel ? 410 : 1280, (screen ? screen.width : 1140)-24)
-        contentHeight: Math.min(root.compactPanel ? 340 : (contentWidth < 1160 ? 835 : 720), (screen ? screen.height : 850)-root.barSize-34)
+        contentWidth: Math.min(root.compactPanel ? 410 : 1500, (screen ? screen.width : 1140)-24)
+        contentHeight: Math.min(root.compactPanel ? 340 : 920, (screen ? screen.height : 850)-root.barSize-34)
         borderSpec: Commons.Border.none()
         padding:0
         Loader {

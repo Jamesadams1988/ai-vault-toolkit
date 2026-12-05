@@ -49,6 +49,18 @@ ColumnLayout {
     onShowingConflictChanged: review = false
     onPChanged: if (!conflict) showingConflict = false
     readonly property var recipes: Format.uniqueRecipes(model.load_profiles, vault.previewProfile || p.profile)
+        .sort((a,b) => fitOrder(a) - fitOrder(b) || Number(isPicked(b)) - Number(isPicked(a)))
+    function isPicked(choice) {
+        return choice.profile?.id === (vault.previewProfile || p.profile) && choice.engine === (p.engine || vault.previewEngine)
+    }
+    function fitOrder(choice) {
+        const state = choice.preview?.state
+        return state === "fits" ? 0 : state === "conflict" ? 2 : 1
+    }
+    function fitName(choice) {
+        return ["Fits now", "Fit check", "Needs space"][fitOrder(choice)]
+    }
+    readonly property var proposals: model.fit_suggestions || []
     readonly property var selected: recipes.find(c => c.profile.id === (vault.previewProfile || p.profile) && c.engine === (p.engine || vault.previewEngine)) || recipes[0] || {}
     spacing: 5
     visible: !!vault.previewId
@@ -65,7 +77,18 @@ ColumnLayout {
         VaultUi.Hint {
             visible: card.recipes.length > 1
             Layout.fillWidth: true
-            text: card.recipes.length + " measured recipes"
+            text: card.recipes.filter(r => r.preview?.state === "fits").length + " fit now   ·   " + card.recipes.filter(r => r.preview?.state === "conflict").length + " need space   ·   " + card.recipes.length + " recipes"
+        }
+        VaultUi.Hint {
+            Layout.fillWidth: true
+            visible: !!card.selected.profile && !vault.previewBusy
+            text: {
+                if (!card.selected.profile) return ""
+                const item = card.selected
+                return ["Selected", item.engine, Format.sessionFacts(item.profile, card.model.kind),
+                    vault.formatMemory(item.preview?.required_mib ?? item.profile.gpu_required_mib) + " budget"].filter(Boolean).join("  ·  ")
+            }
+            color: card.tint
         }
         ListView {
             id: recipeList
@@ -83,6 +106,7 @@ ColumnLayout {
                 readonly property var profile: modelData.profile || {}
                 readonly property bool picked: card.selected.engine === modelData.engine && card.selected.profile?.id === profile.id
                 readonly property var estimate: modelData.preview || {}
+                readonly property color fitTint: card.fitOrder(modelData) === 2 ? Theme.red : card.fitOrder(modelData) === 0 ? Theme.cyan : Theme.amber
                 width: Math.max(1, recipeList.width - (recipeList.contentHeight > recipeList.height ? 8 : 0))
                 implicitHeight: recipeInfo.implicitHeight + 8
                 Accessible.role: Accessible.RadioButton
@@ -94,7 +118,7 @@ ColumnLayout {
                 Accessible.onPressAction: pick()
                 Keys.onSpacePressed: pick()
                 Keys.onReturnPressed: pick()
-                Surface {anchors.fill: parent; radius: 5; tint: recipeRow.picked || recipeRow.activeFocus ? Theme.accent : Theme.line; emphasis: recipeRow.picked ? .9 : .25; neutral: !recipeRow.picked}
+                Surface {anchors.fill: parent; radius: 5; tint: recipeRow.fitTint; emphasis: recipeRow.picked || recipeRow.activeFocus ? 1 : .6; neutral: false}
                 ColumnLayout {
                     id: recipeInfo
                     anchors {left: parent.left; right: parent.right; top: parent.top; leftMargin: 7; rightMargin: 7; topMargin: 4}
@@ -102,7 +126,8 @@ ColumnLayout {
                     VaultUi.Section {
                         id: recipeTitle
                         Layout.fillWidth: true; font.pixelSize: 12
-                        text: (recipeRow.picked ? "●  " : "○  ") + (recipeRow.modelData.engine === "llama" ? "llama.cpp" : recipeRow.modelData.engine) +
+                        color: recipeRow.fitTint
+                        text: (recipeRow.picked ? "●  " : "") + card.fitName(recipeRow.modelData) + (recipeRow.estimate.state === "conflict" && recipeRow.estimate.shortfall_mib > 0 ? " · " + vault.formatMemory(recipeRow.estimate.shortfall_mib) + " short" : "") + "   ·   " + (recipeRow.modelData.engine === "llama" ? "llama.cpp" : recipeRow.modelData.engine) +
                               "   " + (Format.sessionFacts(recipeRow.profile, card.model.kind) || Format.trialTitle(recipeRow.profile))
                     }
                     VaultUi.Hint {
@@ -126,6 +151,34 @@ ColumnLayout {
             text: vault.previewBusy ? "Checking current capacity…" : card.fits ? vault.formatMemory(card.p.available_mib) + " available now  →  " + vault.formatMemory(card.p.remaining_mib) + " after launch" :
                   card.conflict ? "Needs " + vault.formatMemory(card.deficit) + " more " + (card.hostLimit ? "system RAM" : "memory") : card.p.reason || "Fit check needed"
             color: card.conflict ? Theme.red : card.fits ? Theme.cyan : Theme.amber
+        }
+        ColumnLayout {
+            visible: card.proposals.length > 0
+            Layout.fillWidth: true
+            spacing: 3
+            VaultUi.Section { text: "Try a smaller workload" }
+            Repeater {
+                model: card.proposals
+                RowLayout {
+                    id: proposal
+                    required property var modelData
+                    Layout.fillWidth: true
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 1
+                        VaultUi.Label {
+                            Layout.fillWidth: true
+                            text: Format.sessionFacts(proposal.modelData, "text") + (proposal.modelData.estimate_mib ?
+                                "  ·  ~" + vault.formatMemory(proposal.modelData.estimate_mib) + " estimated" : "  ·  Untested")
+                        }
+                        VaultUi.Hint { Layout.fillWidth: true; text: proposal.modelData.note; font.pixelSize: 10 }
+                    }
+                    VaultUi.Action {
+                        text: "Plan test"; enabled: !vault.working
+                        onClicked: vault.act(["optimize", card.model.id, "--engine", "llama", "--context",
+                            String(proposal.modelData.context), "--sessions", String(proposal.modelData.sessions)], "")
+                    }
+                }
+            }
         }
         Flow {
             Layout.fillWidth: true; spacing: 4

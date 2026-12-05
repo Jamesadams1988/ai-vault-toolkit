@@ -55,7 +55,9 @@ VaultUi.Scroller {
             columns: view.wide ? 3 : 1
             columnSpacing: 9
             rowSpacing: 7
+            PaneOrder { scope:"settings.columns"; panes:[settingsNav,styleBox,previewColumn,runtimeBox]; titles:["Sections","Appearance","Dashboard widgets","Preferences"] }
             ColumnLayout {
+                id: settingsNav
                 Layout.fillWidth: true
                 Layout.preferredWidth: view.wide ? 160 : 1
                 Layout.maximumWidth: view.wide ? 188 : 10000
@@ -124,6 +126,7 @@ VaultUi.Scroller {
                 }
             }
             SettingsBox {
+                id: styleBox
                 visible: view.section === "Appearance"
                 Layout.preferredWidth: 448
                 Layout.alignment: Qt.AlignTop
@@ -175,7 +178,7 @@ VaultUi.Scroller {
                     Layout.fillWidth: true
                     spacing: 7
                     Repeater {
-                        model: ["pillar", "bar"]
+                        model: ["cylinder", "bar"]
                         AppearanceTile {
                             required property string modelData
                             Layout.fillWidth: true
@@ -366,6 +369,8 @@ VaultUi.Scroller {
                 }
             }
             ColumnLayout {
+                id: previewColumn
+                PaneOrder { scope:"settings.widgets"; panes:[appearancePreview,widgetOptions]; titles:["Preview","Widgets"] }
                 visible: ["Appearance", "Widgets"].includes(view.section)
                 Layout.columnSpan: view.wide && view.section === "Widgets" ? 2 : 1
                 Layout.preferredWidth: 524
@@ -373,6 +378,7 @@ VaultUi.Scroller {
                 Layout.alignment: Qt.AlignTop
                 spacing: 9
                 SettingsBox {
+                    id: appearancePreview
                     title: "Live preview"
                     subtitle: "Your dashboard with the current appearance settings."
                     symbol: "live"
@@ -388,8 +394,9 @@ VaultUi.Scroller {
                     }
                 }
                 SettingsBox {
+                    id: widgetOptions
                     title: "Widgets"
-                    subtitle: "Choose and arrange the panels shown on Live."
+                    subtitle: "Choose and arrange the panels shown on Live & capacity."
                     symbol: "capacity"
                     Repeater {
                         model: Theme.prefs.widgets.concat(Object.keys(view.widgetNames).filter(k => !view.widgetEnabled(k)))
@@ -535,6 +542,7 @@ VaultUi.Scroller {
                 }
             }
             RuntimeSettings {
+                id: runtimeBox
                 visible: !["Appearance", "Widgets"].includes(view.section)
                 Layout.columnSpan: view.wide ? 2 : 1
                 Layout.alignment: Qt.AlignTop

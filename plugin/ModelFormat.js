@@ -68,6 +68,8 @@ function sessionFacts(profile, kind) {
 }
 
 function measuredSpeed(profile, measurement) {
+    if (measurement?.sessions_verified > 1 && measurement.tokens_per_second > 0)
+        return number(measurement.tokens_per_second, "tok/s", 1) + " total tested"
     const speed = profile.mean_decode_tps ?? (measurement || {}).tokens_per_second
     if (typeof speed === "number" && Number.isFinite(speed) && speed > 0)
         return number(speed, "tok/s", 1) + (profile.sessions > 1 ? " per session tested" : " tested")
