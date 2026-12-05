@@ -1,6 +1,50 @@
 # AI Vault controller
 
-Explore 18 models for text, speech, images, video, music and computer vision. The catalog includes 159 saved inference configurations and eight ComfyUI API workflows. Python 3.11 or newer can inspect the catalog, workflows and launch settings on Linux without downloading models. Use a Linux user systemd manager to run a service. NVIDIA GPU launches also require working `nvidia-smi` telemetry.
+Explore 18 models for text, speech, images, video, music and computer vision. The catalog includes 159 saved inference configurations and eight ComfyUI API workflows. Python 3.11 or newer can inspect the catalog, workflows and launch settings on Linux without downloading models. Use a Linux user systemd manager to run a service. The finder can use system RAM on CPU-only machines and can query graphics memory using NVIDIA telemetry, Vulkan heap budgets or AMD kernel counters. Hardware detection and compatible engines determine which choices appear.
+
+## Find, download and run
+
+`find` checks available memory, existing Vault reservations and storage at `AI_VAULT_ROOT`. For ordinary GGUF text models it estimates a short-context working set from weight size and room for cache and runtime buffers. GPU and system RAM are separate budgets. Integrated GPUs share RAM with the CPU. On machines without usable graphics telemetry, standalone GGUF models can still qualify for CPU inference. Linux cgroup RAM limits count toward the available budget. `AI_VAULT_BACKEND=cpu` explicitly selects the CPU path.
+
+```sh
+./vault/ai-vault find qwen
+./vault/ai-vault find qwen --source hub --larger
+./vault/ai-vault download qwen35-4b
+./vault/ai-vault options qwen35-4b
+./vault/ai-vault optimize qwen35-4b --engine llama
+./vault/ai-vault run qwen35-4b --engine llama
+./vault/ai-vault configure qwen35-4b --engine llama --client terminal
+./vault/ai-vault client qwen35-4b --engine llama --client terminal
+```
+
+For a Hub model, pass the `repo`, `file` and `revision` from a search result to `download --repo REPO --file FILE --revision REVISION`. Use the returned model ID in later commands. Downloads check the pinned revision, file size and SHA-256. The **Include larger models** setting admits supported memory offload and tiered storage. CPU-only inference needs room in system memory. For a discrete GPU, the finder can also estimate a split between GPU layers and CPU layers, leaving extra RAM for loading. Media results use recorded workload budgets as a starting estimate.
+
+**Auto optimize** starts temporary local engine instances and runs a trial with each candidate setting. For text models the trial warms the engine, then measures a short generation. It saves the fastest successful candidate per engine, with the measured memory use. `--context` sets the trial context and `--timeout` limits each trial. Use `--engine auto` to test the eligible installed engines. The saved recipe is specific to the model assets, adapter, runtime and hardware. The inference and capacity skills cover testing your intended prompt lengths and concurrency.
+
+**Chat apps.** Terminal chat comes with the Vault. The panel also detects Pi, OpenCode and Aider and offers setup for compatible text engines. Existing Vault installations of Pi and OpenCode are also detected. To supply another executable outside PATH, use `AI_VAULT_PI`, `AI_VAULT_OPENCODE` or `AI_VAULT_AIDER`. Each configured launcher lives under the Vault’s private state directory. It resolves the current local service URL and model alias when opened. `ai-vault stop --instance NAME` stops a named service.
+
+## Strata and other text engines
+
+| Engine | Model choice and setup |
+| --- | --- |
+| llama.cpp | Install a compatible build or use a previously packaged Vault runtime. Set `AI_VAULT_LLAMA_SERVER` to select another binary. [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) The Vault can test CPU and available GPU settings. This engine supports the LoRA add-on flow. |
+| Ollama | Install Ollama or set `AI_VAULT_OLLAMA` to its binary. [Ollama downloads](https://ollama.com/download) The Vault imports a verified single-file GGUF into a private Ollama store and runs a loopback service with the measured settings. Allow room for this import. |
+| Strata | Search for **Strata** on Hugging Face with **Include larger models** enabled. This integration supports the publisher’s Qwen4 35B Compact, Balanced and Ultra text packs on compatible Linux CUDA/HIP hardware. Each download includes its PLE table and tokenizer. Install Strata Terminal and the Qwen4 engine. Use `AI_VAULT_STRATA`, `AI_VAULT_STRATA_DIR` or `AI_VAULT_STRATA_ENGINE` for custom paths. |
+
+Strata placement depends on the pack and backend. The finder checks GPU and system RAM headroom plus the full download size. Its CUDA path can stream experts from storage. Use an SSD for disk streaming. [Strata](https://github.com/Niko1221/Strata) · [Publisher’s Qwen4 packs](https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata)
+
+## LoRA add-ons
+
+A LoRA changes how a base model behaves. Open **Add-ons** for a downloaded GGUF model or run `ai-vault adapters MODEL QUERY`. The browser checks the publisher’s declared base model. Choose a file and immutable revision from the results.
+
+```sh
+./vault/ai-vault add-adapter MODEL --repo REPO --file FILE --revision REVISION
+./vault/ai-vault use-adapter MODEL ADAPTER_ID
+./vault/ai-vault optimize MODEL --engine llama
+./vault/ai-vault use-adapter MODEL --none
+```
+
+GGUF LoRAs attach directly to llama.cpp. Conventional PEFT LoRAs in safetensors format can use a locally installed llama.cpp converter. Set `AI_VAULT_LORA_CONVERTER` to `convert_lora_to_gguf.py` and `AI_VAULT_LORA_PYTHON` to a Python environment with its dependencies. Conversion uses pinned inputs and verifies the resulting GGUF. The browser gives a reason when the base, format or local tools are unsuitable. [Hugging Face model relationships](https://huggingface.co/docs/hub/model-cards) · [llama.cpp converter](https://github.com/ggml-org/llama.cpp/blob/master/convert_lora_to_gguf.py)
 
 ## Browse from the checkout
 
@@ -50,7 +94,7 @@ The NorthCUA model and projector are converted artifacts. Their manifest records
 | `northcua` | Use a multimodal llama.cpp build with the listed NorthCUA GGUF and projector. The command serves a local vision-language endpoint. Supply a separate computer-use client for browser tasks. |
 | `llama-inkling` | Set `AI_VAULT_NINFER_SERVER` to a compatible `ninfer-serve` binary and `AI_VAULT_INKLING_WEIGHTS` to the native IQ2_M dSpark conversion. Defaults are `ninfer-serve` on PATH and `$AI_VAULT_ROOT/runtime/inkling/model.ninfer`. Verify the native binary and conversion against their distributor’s checksums. |
 
-Set `AI_VAULT_GPU` to the numeric `nvidia-smi` device index to use another GPU. The default is device 0. Processes bind to loopback and receive the selected device UUID. Library paths needed by your engine can be supplied using `LD_LIBRARY_PATH`.
+Device selection defaults to index 0. Set `AI_VAULT_GPU` to a numeric index on the selected backend. The Vault checks a single device’s free memory and binds its services to loopback. Library paths needed by your engine can be supplied using `LD_LIBRARY_PATH`.
 
 ## Register a budget and launch
 
@@ -94,4 +138,6 @@ ai-vault workflow z-image | jq '{prompt: .}' | \
 python3 -B -m unittest discover -s vault/tests
 ```
 
-The tests exercise profile validation, launch arguments, memory reservation, model receipts, the local metrics protocol and the catalog workflows. Real generation depends on separately installed engines, model weights, and a compatible host.
+The suite covers memory placement, model selection, verified transfers, adapters, engine settings, chat client setup, and the original Vault workflows. On Omarchy with Quickshell, Sway and wtype, run `python3 tests/widget/test_widget.py -v` for the isolated desktop interaction test.
+
+For this release, local inference checks exercised llama.cpp on CPU and CUDA, Ollama on CPU, and the complete Qwen4 35B Compact pack on the released Strata CUDA engine. Each engine generated text after the saved recipe was reopened. The LoRA check converted a PEFT adapter, attached it to Qwen3 0.6B, and generated text. Integrated and discrete memory layouts were also checked with simulated resource budgets. These host-specific trials are a starting point for your own measurements.

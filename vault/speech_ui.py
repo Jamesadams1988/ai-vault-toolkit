@@ -7,8 +7,11 @@ from chatterbox.tts_turbo import ChatterboxTurboTTS
 
 ROOT = Path(os.environ["AI_VAULT_ROOT"])
 weights = ROOT / "models/chatterbox-turbo"
-(ROOT / "outputs").mkdir(parents=True, exist_ok=True)
-model = ChatterboxTurboTTS.from_local(weights, device="cuda")
+OUTPUT = Path(os.environ.get("AI_VAULT_OUTPUT", ROOT / "outputs"))
+OUTPUT.mkdir(parents=True, exist_ok=True)
+model = ChatterboxTurboTTS.from_local(
+    weights, device=os.environ.get("AI_VAULT_SPEECH_DEVICE", "cuda")
+)
 
 
 def generate(text):
@@ -18,7 +21,7 @@ def generate(text):
     if len(text) > 4000:
         raise gr.Error("Use up to 4,000 characters per generation.")
     waveform = model.generate(text)
-    path = ROOT / "outputs" / ("speech-" + str(time.time_ns()) + ".wav")
+    path = OUTPUT / ("speech-" + str(time.time_ns()) + ".wav")
     sf.write(path, waveform.squeeze().cpu().numpy(), model.sr)
     return str(path)
 
@@ -32,11 +35,11 @@ with gr.Blocks(title="AI Vault · Chatterbox Speech", analytics_enabled=False) a
     )
     button = gr.Button("Generate speech", variant="primary")
     audio = gr.Audio(label="Generated speech", type="filepath")
-    button.click(generate, text, audio, concurrency_limit=1)
+    button.click(generate, text, audio, concurrency_limit=1, api_name="generate")
 demo.queue(max_size=8).launch(
     server_name="127.0.0.1",
     server_port=int(os.environ.get("AI_VAULT_PORT", "7868")),
     share=False,
     inbrowser=False,
-    allowed_paths=[str((ROOT / "outputs").resolve())],
+    allowed_paths=[str(OUTPUT.resolve())],
 )

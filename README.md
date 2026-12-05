@@ -1,26 +1,31 @@
 # AI Vault Toolkit
 
-AI Vault helps you choose and run local models for text, image, video, music, speech and computer use. The command-line controller and Omarchy panel share a catalog of 18 models. Each launch profile pairs runtime settings with a memory budget so you can check what fits alongside work already running.
+Find an AI model that fits your computer, download it, and use it locally. The Vault includes an Omarchy desktop panel and a Linux command-line tool.
 
-![AI Vault panel showing a Qwen model, its launch profile, context options and available memory](docs/preview.png)
+![AI Vault’s Find page showing model choices and how they fit](docs/preview.png)
 
-*The Omarchy panel running in an isolated desktop session. The selected profile shows a recorded benchmark. Model availability and live memory figures are demo data.*
+*The Omarchy panel displaying catalog results with example free memory and model availability.*
 
-## Explore the Vault
+## Use the panel
 
-On Linux with Python 3.11 or later, run the following from your checkout.
+1. Open **Find**. Choose the built-in catalog or **Hugging Face**. Type a model name to see files likely to fit the memory and storage you have free.
+2. Choose **Download**. To see bigger text models, turn on **Include larger models**. These can use system memory or, for supported Strata models, stream part of the model from storage.
+3. Open **My models**. Pick an available engine and choose **Auto optimize**. The Vault tries local settings, runs a small task, and saves the fastest settings that worked. Choose **Start** to use them.
+4. For text models, choose **Set up** beside a chat app. The Vault prepares it for your selected model and engine. Under **Add-ons**, you can find a compatible LoRA, attach it, and optimize again.
+
+The finder estimates what will fit. Auto optimize measures a short workload on your computer. Longer conversations, several users, and larger images can need more memory. [How fitting and optimization work](vault/README.md)
+
+## Try it from a terminal
+
+Run these commands from a checkout on Linux with Python 3.11 or later. Searching the built-in catalog works offline. Hugging Face search needs an internet connection.
 
 ```sh
-./vault/ai-vault catalog
-./vault/ai-vault profiles qwen35-4b
-./vault/ai-vault assets qwen35-4b
-./vault/fetch-assets qwen35-4b
-./vault/ai-vault workflow z-image
+./vault/ai-vault find
+./vault/ai-vault find qwen --source hub
+./vault/ai-vault find strata --source hub --larger
 ```
 
-These commands work before you install a model. The catalog ships with launch settings, model file checksums and eight ComfyUI API graphs. The fetch command previews file sizes and destinations. Add `--download` to retrieve pinned upstream files into your local Vault. Some derived assets require local preparation. To serve a model, install its runtime, verify its files, and register a measured memory budget for the chosen preset. The controller uses those measurements for admission and keeps a desktop VRAM reserve. [Vault setup and commands](vault/README.md)
-
-For a sense of how the profiles behave, five models processed the same 32,512-token prompt on an RTX 3090. Time to first token ranged from seven seconds to more than seven minutes. [Measurements and test conditions](docs/performance.md)
+The built-in catalog includes 18 models and eight ComfyUI workflows. Install an engine for the models you want to run. The runtime guide covers llama.cpp, Ollama, Strata, media engines, LoRA formats, and hardware support. [Setup and commands](vault/README.md) · [Recorded benchmark results](docs/performance.md)
 
 ## Agent skills
 
@@ -52,4 +57,4 @@ omarchy plugin enable local.ai-vault
 omarchy bar set local.ai-vault controller "$PWD/vault/ai-vault"
 ```
 
-Open **AI Vault** on the bar to inspect the model inventory, choose a profile and manage named instances.
+Open **AI Vault** on the bar and select **Find**.

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "local.ai-vault",
   "name": "Local AI Vault",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "AI Vault contributors",
   "license": "MIT",
-  "description": "Local model vault, runtime controls and harness compatibility",
+  "description": "Find local AI models, optimize an engine and manage compatible add-ons",
   "kinds": [
     "bar-widget"
   ],

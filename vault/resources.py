@@ -1,8 +1,10 @@
-"""Single-GPU VRAM and host memory accounting for managed instances."""
+"""Local memory and storage accounting for the selected device and user session."""
 
 import os
-from pathlib import Path
+import platform
+import shutil
 import subprocess
+from pathlib import Path
 
 RESERVE_MIB = 4096
 
@@ -10,7 +12,7 @@ RESERVE_MIB = 4096
 def gpu_id():
     index = os.environ.get("AI_VAULT_GPU", "0")
     if not index.isdecimal():
-        raise ValueError("AI_VAULT_GPU must be the numeric nvidia-smi device index")
+        raise ValueError("AI_VAULT_GPU must be a numeric device index")
     return index
 
 
@@ -23,30 +25,168 @@ def smi(query):
     ).strip()
 
 
-def hardware():
-    result = dict(total_mib=None, used_mib=None, free_mib=None, available=False)
+def cgroup_limits(root, relative):
+    """Tightest hard RAM limit and remaining allowance in a cgroup v2 ancestry."""
+    root = Path(root)
+    group = (root / relative.lstrip("/")).resolve()
+    limit = available = None
+    while group.is_relative_to(root):
+        try:
+            maximum = int((group / "memory.max").read_text())
+            used = int((group / "memory.current").read_text())
+            limit = min(limit, maximum) if limit is not None else maximum
+            left = max(0, maximum - used)
+            available = min(available, left) if available is not None else left
+        except (OSError, ValueError):
+            pass
+        if group == root:
+            break
+        group = group.parent
+    return limit, available
+
+
+def disk_free(root):
+    path = Path(root).expanduser().resolve()
+    while not path.exists() and path != path.parent:
+        path = path.parent
     try:
-        total, used, free, utilization = map(
-            int,
-            smi(
-                "--query-gpu=memory.total,memory.used,memory.free,utilization.gpu"
-            ).split(","),
-        )
-        result.update(
-            total_mib=total,
-            used_mib=used,
-            free_mib=free,
-            utilization=utilization,
-            available=True,
-        )
-    except (OSError, ValueError, subprocess.SubprocessError):
+        return shutil.disk_usage(path).free
+    except OSError:
+        return None
+
+
+def storage_type(root):
+    target = Path(root).expanduser().resolve()
+    longest = 0
+    found = "unknown"
+    try:
+        for line in Path("/proc/self/mountinfo").read_text().splitlines():
+            fields, _, fs = line.partition(" - ")
+            mount = fields.split()[4]
+            # Linux escapes whitespace and literal backslashes in mountinfo.
+            for code, char in (
+                (r"\040", " "),
+                (r"\011", "\t"),
+                (r"\012", "\n"),
+                (r"\134", "\\"),
+            ):
+                mount = mount.replace(code, char)
+            if len(mount) >= longest and target.is_relative_to(mount):
+                longest = len(mount)
+                found = fs.split()[0]
+    except (OSError, IndexError):
         pass
+    return found
+
+
+def _accelerator():
+    backend = os.environ.get("AI_VAULT_BACKEND", "auto").lower()
+    if backend not in ("auto", "cpu", "nvidia", "amd", "intel", "apple", "vulkan"):
+        raise ValueError("Unknown AI_VAULT_BACKEND")
+    if backend == "cpu":
+        return {}
+    if backend in ("auto", "nvidia"):
+        try:
+            line = smi(
+                "--query-gpu=memory.total,memory.used,memory.free,utilization.gpu,name"
+            )
+            total, used, free, util, name = line.split(",", 4)
+            return dict(
+                total_mib=int(total),
+                used_mib=int(used),
+                free_mib=int(free),
+                utilization=int(util),
+                device_name=name.strip(),
+                backend="nvidia",
+                gpu_api="nvidia-smi",
+                available=True,
+            )
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    # Vulkan distinguishes shared-memory adapters from discrete devices and reports
+    # a live heap budget on drivers implementing VK_EXT_memory_budget.
+    from vulkan_memory import gpu
+
+    try:
+        result = gpu(int(gpu_id()), None if backend in ("auto", "vulkan") else backend)
+    except (OSError, AttributeError):
+        result = {}
+    if result.get("available") or result.get("unified_memory"):
+        return result
+    # AMD's kernel memory counters also work on compute-only machines without Vulkan.
+    if backend in ("auto", "amd"):
+        cards = []
+        for card in Path("/sys/class/drm").glob("card[0-9]*"):
+            if not card.name[4:].isdecimal():
+                continue
+            try:
+                if (card / "device/vendor").read_text().strip() == "0x1002":
+                    cards.append(card)
+            except OSError:
+                pass
+        cards.sort(key=lambda p: int(p.name[4:]))
+        if int(gpu_id()) < len(cards):
+            dev = cards[int(gpu_id())] / "device"
+            try:
+                total = int((dev / "mem_info_vram_total").read_text())
+                used = int((dev / "mem_info_vram_used").read_text())
+                if total > 0:
+                    return dict(
+                        backend="amd",
+                        gpu_api="sysfs",
+                        device_name="AMD GPU",
+                        total_mib=total >> 20,
+                        free_mib=max(0, total - used) >> 20,
+                        used_mib=used >> 20,
+                        available=True,
+                    )
+            except (OSError, ValueError):
+                pass
+    return result
+
+
+def hardware():
+    from library import ROOT
+
+    result = dict(
+        total_mib=None,
+        used_mib=None,
+        free_mib=None,
+        host_available_bytes=None,
+        host_total_bytes=None,
+        available=False,
+        backend="cpu",
+        gpu_api="cpu",
+        unified_memory=False,
+        device_name="CPU",
+        reserve_mib=RESERVE_MIB,
+        disk_free_bytes=disk_free(ROOT),
+        disk_memory_backed=storage_type(ROOT) in ("tmpfs", "ramfs"),
+        architecture=platform.machine(),
+    )
+    result.update(_accelerator())
     try:
         for line in Path("/proc/meminfo").read_text().splitlines():
-            if line.startswith("MemAvailable:"):
-                result["host_available_bytes"] = int(line.split()[1]) * 1024
-                break
-    except OSError:
+            label, _, value = line.partition(":")
+            key = {
+                "MemAvailable": "host_available_bytes",
+                "MemTotal": "host_total_bytes",
+            }.get(label)
+            if key:
+                result[key] = int(value.split()[0]) * 1024
+        cgroups = Path("/proc/self/cgroup").read_text().splitlines()
+        for line in cgroups:
+            if line.startswith("0::"):
+                cap, avail = cgroup_limits("/sys/fs/cgroup", line[3:])
+                for k, value in (
+                    ("host_total_bytes", cap),
+                    ("host_available_bytes", avail),
+                ):
+                    if value is not None:
+                        result[k] = (
+                            min(value, result[k]) if result[k] is not None else value
+                        )
+    except (OSError, ValueError):
         pass
     return result
 
@@ -132,6 +272,8 @@ def fit(profile, resources):
                 code="host_telemetry_unavailable",
                 reason="Host RAM information unavailable",
             )
+        if resources.get("unified_memory") and not profile.get("cpu_only"):
+            host_required += required * 1024**2
         if host_required + 2 * 1024**3 > available:
             return dict(
                 fits=False,

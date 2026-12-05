@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 from atomic_files import write_json
+from asset_transfer import remaining_bytes
 from profiles import validate
 
 BASE = Path(__file__).resolve().parent
@@ -24,8 +25,31 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def hub_manifest_path():
+    return ROOT / "manifests/hub.json"
+
+
+def hub_manifest():
+    path = hub_manifest_path()
+    return read(path) if path.is_file() else dict(models={}, assets={}, adapters={}, selected={})
+
+
 def catalog():
-    return read(DATA / "catalog.json")["models"]
+    return read(DATA / "catalog.json")["models"] + list(hub_manifest()["models"].values())
+
+
+def assets():
+    return {**read(DATA / "assets.json"), **hub_manifest()["assets"]}
+
+
+def missing_bytes(name, asset):
+    if verified(name, asset):
+        return 0
+    try:
+        return remaining_bytes(ROOT, name, asset)
+    except OSError:
+        # Discovery can still report a conservative size when a path is inaccessible.
+        return asset["size"]
 
 
 def model_by_id(identity):
@@ -36,7 +60,11 @@ def model_by_id(identity):
 
 
 def presets():
-    return read(DATA / "presets.json")["profiles"]
+    imported = [
+        dict(id=m["id"] + "-default", model=m["id"], context=m["context"], sessions=1)
+        for m in hub_manifest()["models"].values()
+    ]
+    return read(DATA / "presets.json")["profiles"] + imported
 
 
 def registry():
@@ -127,6 +155,12 @@ def fingerprint(stat):
     return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
 
+def record_asset(name, asset):
+    def record(stat):
+        write_json(receipt_path(name), dict(file=fingerprint(stat), sha256=asset["sha256"]))
+    return record
+
+
 def verified(name, asset):
     try:
         record = read(receipt_path(name))
@@ -138,9 +172,9 @@ def verified(name, asset):
 
 
 def verify(model):
-    assets = read(DATA / "assets.json")
+    entries = assets()
     for name in model_by_id(model)["required"]:
-        asset = assets[name]
+        asset = entries[name]
         if verified(name, asset):
             continue
         path = ROOT / name

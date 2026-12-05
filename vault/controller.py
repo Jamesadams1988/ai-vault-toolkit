@@ -2,13 +2,14 @@
 
 import argparse
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import time
 import webbrowser
+from pathlib import Path
 
+import browser_commands
 from engines import HARNESSES, installed
 from instances import admission, allocatable, instances, start, stop
 from library import (
@@ -23,6 +24,9 @@ from library import (
     registry,
     verified,
     verify,
+)
+from library import (
+    assets as asset_inventory,
 )
 from resources import RESERVE_MIB, fit, hardware
 
@@ -43,6 +47,7 @@ COMMANDS = [
     "docs",
     "logs",
     "workflow",
+    *browser_commands.COMMANDS,
 ]
 
 
@@ -60,7 +65,7 @@ def status(usage=False):
         host_allocatable_bytes=available.get("host_available_bytes"),
         reserve_mib=RESERVE_MIB,
     )
-    assets = read(DATA / "assets.json")
+    assets = asset_inventory()
     sizes = {}
     checked = {}
     for name, asset in assets.items():
@@ -176,15 +181,18 @@ def parse():
     p.add_argument(
         "--output", type=Path, help="Write the HTML report without opening a browser"
     )
+    browser_commands.add_arguments(sub)
     return parser.parse_args()
 
 
 def main(args):
     action = args.action
+    if action in browser_commands.COMMANDS:
+        return browser_commands.run(args)
     if action == "catalog":
         return dict(models=catalog())
     if action == "assets":
-        files = read(DATA / "assets.json")
+        files = asset_inventory()
         return {n: files[n] for n in model_by_id(args.model)["required"]}
     if action == "workflow":
         model = model_by_id(args.model)
@@ -253,7 +261,7 @@ if __name__ == "__main__":
     try:
         result = main(parse())
         print(json.dumps(result, ensure_ascii=False))
-        sys.exit(1 if result.get("fits") is False else 0)
+        sys.exit(1 if result.get("fits") is False or result.get("error") else 0)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(json.dumps({"error": str(error), "code": "operation_failed"}))
         sys.exit(1)

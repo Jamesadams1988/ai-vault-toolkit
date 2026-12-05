@@ -10,6 +10,8 @@ from profiles import llama_command
 from qwen4 import QWEN4_MODELS, qwen4_command
 
 HARNESSES = {
+    "ollama": ("Ollama · Local API", 11444),
+    "strata": ("Strata · Tiered inference", 8095),
     "llama": ("llama.cpp · Chat + API", 8088),
     "comfy": ("ComfyUI · Image / video / audio", 8188),
     "speech": ("Chatterbox · Speech UI", 7868),
@@ -23,6 +25,76 @@ def binary(setting, fallback=None):
     if value:
         return shutil.which(str(Path(value).expanduser()))
     return None
+
+
+# Layouts shipped with Vault releases. Bind libraries to the selected archive.
+LLAMA_BUILDS = {
+    "general": "llama-b12327",
+    "inkling": "b12633/llama-b12633",
+    "qwen4": "b12987-qwen4/llama-b12987",
+}
+
+
+def llama_roots():
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    return tuple(
+        dict.fromkeys(
+            (
+                ROOT / "runtime/llama",
+                data / "ai-vault-toolkit/runtime/llama",
+                data / "ai-vault/runtime/llama",
+            )
+        )
+    )
+
+
+def llama_server(model=None):
+    identity = model.get("id") if isinstance(model, dict) else model
+    arch = (model.get("architecture") or "").lower() if isinstance(model, dict) else ""
+    qwen4 = identity in QWEN4_MODELS or arch.startswith("qwen4")
+    setting = (
+        "AI_VAULT_QWEN4_SERVER"
+        if qwen4 and os.environ.get("AI_VAULT_QWEN4_SERVER")
+        else "AI_VAULT_LLAMA_SERVER"
+    )
+    server = binary(setting, "llama-server")
+    if server or os.environ.get(setting):
+        return server
+    if qwen4:
+        builds = ["qwen4"]
+    elif identity == "inkling2-mini-uncensored" or arch.startswith("inkling"):
+        builds = ["inkling", "qwen4"]
+    else:
+        builds = ["general", "inkling", "qwen4"]
+    for key in builds:
+        for directory in llama_roots():
+            server = directory / LLAMA_BUILDS[key] / "llama-server"
+            if server.is_file() and os.access(server, os.X_OK):
+                return str(server)
+    return None
+
+
+def llama_library_path(executable, inherited=""):
+    if not executable:
+        return inherited
+    folder = Path(executable).resolve().parent
+    roots = llama_roots()
+    if not any(
+        folder == (r / b).resolve() for r in roots for b in LLAMA_BUILDS.values()
+    ):
+        return inherited
+    directories = [str(folder)]
+    cuda = folder.parent / ("cudart-" + folder.name + "-bin-ubuntu-cuda-12.8-x64")
+    if (folder / "libggml-cuda.so").is_file() and (cuda / "libcudart.so.12").is_file():
+        directories.append(str(cuda))
+    # Preserve custom system dependencies. Libraries from another Vault build
+    # can share the same SONAME with an incompatible ABI.
+    for entry in inherited.split(os.pathsep):
+        if entry and not any(
+            Path(entry).resolve().is_relative_to(r.resolve()) for r in roots
+        ):
+            directories.append(entry)
+    return os.pathsep.join(dict.fromkeys(directories))
 
 
 def comfy_dir():
@@ -50,15 +122,14 @@ def inkling_weights():
 
 
 def installed(harness, model=None):
+    if harness == "ollama":
+        return bool(binary("AI_VAULT_OLLAMA", "ollama"))
+    if harness == "strata":
+        from strata_runtime import installation
+
+        return all(installation())
     if harness in ("llama", "northcua"):
-        key = (
-            "AI_VAULT_QWEN4_SERVER"
-            if model in QWEN4_MODELS
-            else "AI_VAULT_LLAMA_SERVER"
-        )
-        return bool(
-            binary(key, os.environ.get("AI_VAULT_LLAMA_SERVER", "llama-server"))
-        )
+        return bool(llama_server(model))
     if harness == "comfy":
         return (comfy_dir() / "main.py").is_file() and bool(
             binary("AI_VAULT_COMFY_PYTHON", "python3")
@@ -96,21 +167,64 @@ def prepare_comfy():
 
 
 def command(model, harness, profile, port):
-    if not installed(harness, model["id"]):
+    if not installed(harness, model):
         raise ValueError(
             "Install the selected engine and configure its path as described in vault/README.md"
         )
     identity = model["id"]
+    if harness == "ollama":
+        return [binary("AI_VAULT_OLLAMA", "ollama"), "serve"]
+    if harness == "strata":
+        from strata_runtime import serve_command
+
+        return serve_command(model, profile, port)
+    if harness == "llama" and profile.get("recipe_engine"):
+        server = llama_server(model)
+        args = [
+            server,
+            "--model",
+            str(ROOT / model["model"]),
+            "--alias",
+            identity,
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--ctx-size",
+            str(profile["context"]),
+            "--parallel",
+            "1",
+            "--threads",
+            str(profile["threads"]),
+            "--batch-size",
+            str(profile["batch"]),
+            "--ubatch-size",
+            str(profile["batch"]),
+            "--metrics",
+        ]
+        if profile.get("cpu_only"):
+            args.extend(
+                [
+                    "--device",
+                    "none",
+                    "--n-gpu-layers",
+                    "0",
+                    "--no-kv-offload",
+                    "--no-op-offload",
+                ]
+            )
+        else:
+            args.extend(["--fit", "on", "--fit-target", str(profile["reserve_mib"])])
+        if profile.get("adapter_path"):
+            args.extend(["--lora", str(ROOT / profile["adapter_path"])])
+        return args
     if harness == "llama":
         weights = ROOT / model["model"]
         if identity in QWEN4_MODELS:
-            executable = binary(
-                "AI_VAULT_QWEN4_SERVER",
-                os.environ.get("AI_VAULT_LLAMA_SERVER", "llama-server"),
-            )
+            executable = llama_server(model)
             return qwen4_command(executable, weights, identity, profile, port)
         return llama_command(
-            binary("AI_VAULT_LLAMA_SERVER", "llama-server"),
+            llama_server(model),
             weights,
             identity,
             profile,
@@ -121,7 +235,7 @@ def command(model, harness, profile, port):
         if profile["sessions"] != 1:
             raise ValueError("NorthCUA requires one session")
         return [
-            binary("AI_VAULT_LLAMA_SERVER", "llama-server"),
+            llama_server(model),
             "-m",
             str(ROOT / weights),
             "--mmproj",
@@ -141,7 +255,7 @@ def command(model, harness, profile, port):
             "--ubatch-size",
             "128",
             "--n-gpu-layers",
-            "99",
+            str(profile.get("gpu_layers", 99)),
             "--cache-type-k",
             "f16",
             "--cache-type-v",
@@ -197,12 +311,25 @@ def command(model, harness, profile, port):
             "none",
             "--cache-none",
             "--reserve-vram",
-            "4",
+            str(profile.get("reserve_mib", 4096) / 1024),
+            *([profile["comfy_mode"]] if profile.get("comfy_mode") else []),
             "--disable-dynamic-vram",
             "--disable-smart-memory",
             "--extra-model-paths-config",
             str(config),
+            *(
+                [
+                    "--input-directory",
+                    profile["trial_input"],
+                    "--user-directory",
+                    profile["trial_user"],
+                    "--temp-directory",
+                    str(Path(profile["trial_user"]).parent / "comfy-temp"),
+                ]
+                if profile.get("trial_input")
+                else []
+            ),
             "--output-directory",
-            str(ROOT / "outputs"),
+            str(profile.get("trial_output") or ROOT / "outputs"),
         ]
     return [speech_python(), str(BASE / "speech_ui.py")]
