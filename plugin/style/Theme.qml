@@ -41,16 +41,22 @@ QtObject {
         storage.sync();
     }
     readonly property bool light: prefs.theme === "light" || (prefs.theme === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Light)
-    readonly property color bg: light ? "#eef1f6" : "#0e1219"
-    readonly property color panel: light ? "#ffffff" : "#171d27"
-    readonly property color raised: light ? "#f0f3f9" : "#202836"
-    readonly property color line: light ? "#c4cdd9" : "#384152"
-    readonly property color text: light ? "#162132" : "#f0f3f8"
-    readonly property color muted: light ? "#526177" : "#a2aec0"
-    readonly property color cyan: light ? "#007982" : "#35dedb"
-    readonly property color violet: light ? "#793fbd" : "#bb7bff"
-    readonly property color amber: light ? "#9b6005" : "#ffc661"
-    readonly property color red: light ? "#b92e46" : "#ff747e"
+    readonly property string fontFamily: {
+        const installed = Qt.fontFamilies()
+        for (const family of ["Noto Sans", "Inter", "Adwaita Sans"])
+            if (installed.includes(family)) return family
+        return "sans-serif"
+    }
+    readonly property color bg: light ? "#eef1f6" : "#090d13"
+    readonly property color panel: light ? "#ffffff" : "#11171e"
+    readonly property color raised: light ? "#f0f3f9" : "#1b222b"
+    readonly property color line: light ? "#c4cdd9" : "#4b5562"
+    readonly property color text: light ? "#162132" : "#f3f1ec"
+    readonly property color muted: light ? "#526177" : "#b4bac3"
+    readonly property color cyan: light ? "#007982" : "#20e3e2"
+    readonly property color violet: light ? "#793fbd" : "#c171ff"
+    readonly property color amber: light ? "#9b6005" : "#ffca4b"
+    readonly property color red: light ? "#b92e46" : "#ff646c"
     readonly property color accent: prefs.accent === "violet" ? violet : prefs.accent === "cyan" ? cyan : amber
     readonly property bool motion: prefs.motion
     readonly property bool compact: prefs.density === "compact"

@@ -10,54 +10,48 @@ Item {
         property bool highlighted: false
         Layout.fillWidth: true
         padding: Theme.compact ? 9 : 14
-        background: Rectangle {
-            color: highlighted ? Qt.tint(Theme.panel, Qt.alpha(panel.tint, 0.07)) : Theme.panel
+        background: Surface {
+            tint: panel.highlighted ? panel.tint : Theme.line
+            emphasis: panel.highlighted ? 0.92 : 0.4
             radius: 9
-            border.color: highlighted ? Qt.alpha(panel.tint, 0.65) : Theme.line
         }
     }
 
-    component Badge: Rectangle {
+    component Badge: Item {
         id: badge
         required property string label
         required property color tint
-        property int diameter: Theme.compact ? 31 : 37
-        implicitWidth: diameter
-        implicitHeight: diameter
+        property int diameter: Theme.compact ? 33 : 42
+        implicitWidth: diameter; implicitHeight: diameter
         Layout.alignment: Qt.AlignVCenter
-        radius: width / 2
-        color: Qt.tint(Theme.panel, Qt.alpha(tint, 0.16))
-        border.width: 1.5
-        border.color: tint
-        Rectangle {
-            anchors.fill:parent;anchors.margins:3;radius:width/2;color:"transparent"
-            border.color:Qt.alpha(badge.tint,Theme.glow*0.38)
-        }
+        Medallion { anchors.fill: parent; tint: badge.tint }
         VaultUi.Label {
             anchors.centerIn: parent
-            font.pixelSize: badge.label.length > 2 ? 11 : 14
+            font.pixelSize: Math.round(badge.diameter * (badge.label.length > 2 ? 0.33 : 0.40))
             font.weight: Font.Bold
-            color: badge.tint
+            color: Theme.text
             text: badge.label
         }
     }
 
-    component Chip: Rectangle {
+    component Chip: Item {
         id: chip
         required property string label
         property color tint: Theme.cyan
-        implicitWidth: chipText.implicitWidth + 15
-        implicitHeight: chipText.implicitHeight + 8
-        radius: 5
-        color: Qt.tint(Theme.panel, Qt.alpha(tint, 0.1))
-        border.color: Qt.alpha(tint, 0.45)
-        VaultUi.Label {
-            id: chipText
+        property bool dot: true
+        implicitWidth: chipText.implicitWidth + (dot ? 25 : 16)
+        implicitHeight: chipText.implicitHeight + 7
+        Surface { anchors.fill: parent; tint: chip.tint; emphasis: 0.44; radius: 5; halo: false }
+        Row {
             anchors.centerIn: parent
-            text: chip.label
-            color: chip.tint
-            font.pixelSize: 11
-            font.weight: Font.DemiBold
+            spacing: 4
+            Rectangle {visible:chip.dot; anchors.verticalCenter:parent.verticalCenter; width:7;height:7;radius:4;color:chip.tint}
+            VaultUi.Label {
+                id: chipText
+                text: chip.label
+                font.pixelSize: 11
+                font.weight: Font.Medium
+            }
         }
     }
 

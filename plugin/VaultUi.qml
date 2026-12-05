@@ -5,13 +5,15 @@ import "style"
 
 Item {
     component Card: Rectangle {
-        color: Theme.panel
-        border.color: Theme.line
+        id: card
+        property color surfaceTint: Theme.line
+        color: "transparent"
         radius: 9
+        Surface { anchors.fill: parent; tint: card.surfaceTint; radius: card.radius }
     }
     component Label: Text {
         textFormat: Text.PlainText
-        font.family: "Inter"
+        font.family: Theme.fontFamily
         font.pixelSize: 14
         color: Theme.text
         verticalAlignment: Text.AlignVCenter
@@ -24,8 +26,9 @@ Item {
     }
 
     component Heading: Label {
-        font.pixelSize: 26
-        font.weight: Font.DemiBold
+        font.pixelSize: Theme.compact ? 24 : 28
+        font.weight: Font.Bold
+        font.letterSpacing: -0.65
     }
 
     component Rule: Rectangle {
@@ -39,27 +42,43 @@ Item {
         property bool primary: false
         property bool quiet: false
         property bool selected: false
-        padding: Theme.compact ? 8 : 12
-        topPadding: 6
-        bottomPadding: 6
-        implicitHeight: Theme.compact ? 28 : 34
-        implicitWidth: implicitContentWidth + leftPadding + rightPadding
+        property color tint: Theme.accent
+        property string glyph: ({"Open app":"external","Auto optimize":"live","Load model":"download",
+                                 "Save workspace":"save","Manage":"settings","Search":"find","Download":"download",
+                                 "Review changes":"capacity","Attach and optimize":"link","Model source":"external",
+                                 "Inspect":"find","Unload":"stop"})[text] || ""
+        padding: Theme.compact ? 8 : 11
+        topPadding: 4; bottomPadding: 4
+        implicitHeight: Theme.compact ? 28 : 33
+        implicitWidth: Math.max(26, buttonLabel.implicitWidth + leftPadding + rightPadding + (glyph ? 19 : 0))
         hoverEnabled: true
-        opacity: enabled ? 1 : 0.45
-        contentItem: Label {
-            text: button.text
-            font.pixelSize: 12
-            font.weight: Font.DemiBold
-            color: button.primary ? (Theme.light ? "#ffffff" : "#171715") : button.selected ? Theme.accent : Theme.text
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.NoWrap
-            elide: Text.ElideRight
+        opacity: enabled ? 1 : 0.48
+        contentItem: Item {
+            Row {
+                anchors.centerIn: parent
+                spacing: 5
+                NavGlyph {
+                    visible: !!button.glyph
+                    symbol: button.glyph
+                    ink: button.primary || button.selected ? button.tint : Theme.muted
+                    width: 14; height: 14; anchors.verticalCenter:parent.verticalCenter
+                }
+                Label {
+                    id:buttonLabel
+                    text: button.text
+                    font.pixelSize: button.primary ? 14 : 12
+                    font.weight: button.primary || button.selected ? Font.DemiBold : Font.Medium
+                    color: button.primary || button.selected ? button.tint : Theme.text
+                    wrapMode: Text.NoWrap
+                }
+            }
         }
-        background: Rectangle {
+        background: Surface {
+            visible: !button.quiet || button.hovered || button.visualFocus || button.selected
+            tint: button.primary || button.selected || button.visualFocus ? button.tint : Theme.line
+            emphasis: button.primary || button.selected ? 1 : 0.42
+            inset: button.down
             radius: 5
-            color: button.primary ? Theme.accent : button.hovered || button.selected ? Theme.raised : "transparent"
-            border.width: button.visualFocus ? 2 : button.primary || button.quiet ? 0 : 1
-            border.color: button.visualFocus || button.selected ? Theme.accent : Qt.alpha(Theme.text, 0.23)
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
     }
@@ -67,25 +86,23 @@ Item {
     component Search: Controls.TextField {
         id: field
         implicitHeight: 40
-        font.family: "Inter"
+        font.family: Theme.fontFamily
         font.pixelSize: 14
         leftPadding: 13
         rightPadding: 12
         color: Theme.text
-        placeholderTextColor: Qt.alpha(Theme.text, 0.58)
+        placeholderTextColor: Theme.muted
         selectionColor: Theme.accent
         selectedTextColor: Theme.bg
         selectByMouse: true
         maximumLength: 180
-        background: Rectangle {
-            radius: 6
-            color: Qt.alpha(Theme.text, 0.035)
-            border.color: field.activeFocus ? Theme.accent : Qt.alpha(Theme.text, 0.28)
+        background: Surface {
+            inset:true; radius:6; tint:field.activeFocus ? Theme.accent : Theme.line
         }
     }
 
     component Section: Label {
-        font.pixelSize: 13
+        font.pixelSize: 14
         font.weight: Font.DemiBold
     }
 

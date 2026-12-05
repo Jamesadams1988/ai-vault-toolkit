@@ -4,7 +4,7 @@ Find an AI model that fits your computer, download it, and use it locally. The V
 
 ![AI Vault Capacity panel with three running instances, a banded GPU memory cylinder and a saved workspace](docs/preview.png)
 
-*The native Omarchy panel with a sample workspace. The installed panel reads its models, budgets and telemetry from your controller.* [See the Live panel during a two-model CUDA run](docs/live-preview.png).
+*The native Omarchy panel with a sample workspace. The installed panel reads its models, budgets and telemetry from your controller.* [Live panel during a two-model CUDA run](docs/live-preview.png) · [Eight screens from the native interface](docs/interface-gallery.jpg)
 
 ## Use the panel
 

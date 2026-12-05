@@ -20,173 +20,459 @@ ColumnLayout {
     readonly property var activeProfile: (adapterEngine.recipe || {}).profile || {}
     readonly property var base: vault.selected || {}
     property string currentBase: vault.selectedId
-    onCurrentBaseChanged: { selectedKey = ""; picking = false }
+    onCurrentBaseChanged: {
+        selectedKey = "";
+        picking = false;
+    }
     spacing: Theme.compact ? 6 : 11
 
-    function key(row) { return row.repo && row.file ? row.repo + "/" + row.file + "@" + (row.revision || "") : row.id || row.filename }
-    function selectAdapter(row) { selectedKey = key(row) }
-    function download(row) { vault.act(["add-adapter", vault.selectedId].concat(vault.assetArgs(row)), vault.t("downloading").arg(row.name || row.repo)) }
-
-    ModelUi.Title { title: "Customize a model with an adapter"; subtitle: "Find a LoRA for your base model and measure the combination before loading." }
-    RowLayout {
-        Layout.fillWidth: true
-        ModelUi.Badge { visible: !!vault.selected; label: Format.badge(page.base.name, page.base.kind); tint: vault.modelColor(vault.selectedId) }
-        ColumnLayout {
-            Layout.fillWidth: true; spacing: 2
-            VaultUi.Hint { text: "Base model" }
-            VaultUi.Label { Layout.fillWidth: true; text: page.base.name || vault.t("noBase"); font.bold: true }
-        }
-        VaultUi.Action { visible: !!vault.library.length; text: vault.t(page.picking ? "cancel" : "changeModel"); onClicked: page.picking = !page.picking }
-        VaultUi.Action { visible: !vault.library.length; text: vault.t("findHeading"); onClicked: vault.go("find") }
+    function key(row) {
+        return row.repo && row.file ? row.repo + "/" + row.file + "@" + (row.revision || "") : row.id || row.filename;
     }
-    VaultUi.Scroller {
-        id: scroll
+    function selectAdapter(row) {
+        selectedKey = key(row);
+    }
+    function download(row) {
+        vault.act(["add-adapter", vault.selectedId].concat(vault.assetArgs(row)), vault.t("downloading").arg(row.name || row.repo));
+    }
+
+    readonly property var cap: vault.inventory.capacity || {}
+    readonly property var hw: vault.inventory.hardware || {}
+    readonly property bool desktop: width >= 1050
+    function toggleAdapter(row) {
+        selectAdapter(row);
+        vault.act(["use-adapter", vault.selectedId, row.selected ? "--none" : row.id], vault.t("updating"));
+    }
+    function optimizeSelection() {
+        if (!candidate || !isLocal || !canTune)
+            return;
+        if (candidate.selected)
+            vault.act(["optimize", vault.selectedId, "--engine", "llama"], vault.t("optimizing"));
+        else
+            vault.attachAndOptimize(vault.selectedId, candidate.id);
+    }
+    component AdapterItem: Item {
+        id: adapter
+        required property var row
+        required property bool local
+        readonly property bool selected: !!page.candidate && page.key(page.candidate) === page.key(row)
+        Layout.fillWidth: true
+        implicitHeight: Theme.compact ? 72 : 84
+        Surface {
+            anchors.fill: parent
+            tint: Theme.violet
+            neutral: !adapter.selected
+            emphasis: adapter.selected ? 0.85 : 0.3
+            radius: 7
+        }
         ColumnLayout {
-            width: scroll.availableWidth; spacing: 10
-            ModelUi.Panel {
-                visible: page.picking
-                ColumnLayout {
-                    anchors.fill: parent; spacing: 4
-                    Repeater {
-                        model: vault.library
-                        VaultUi.Action {
-                            required property var modelData
-                            text: modelData.name; selected: vault.selectedId === modelData.id
-                            onClicked: { vault.chooseModel(modelData.id); page.picking = false }
+            anchors.fill: parent
+            anchors.margins: 7
+            spacing: 3
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                NavGlyph {
+                    symbol: "file"
+                    ink: Theme.violet
+                    implicitWidth: 24
+                    implicitHeight: 24
+                }
+                VaultUi.Section {
+                    Layout.fillWidth: true
+                    text: adapter.row.name || adapter.row.repo || adapter.row.id
+                    maximumLineCount: 1
+                    elide: Text.ElideMiddle
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 5
+                VaultUi.Action {
+                    text: "Inspect"
+                    selected: adapter.selected
+                    onClicked: page.selectAdapter(adapter.row)
+                }
+                VaultUi.Action {
+                    text: adapter.local ? vault.t(adapter.row.selected ? "detach" : "attach") : vault.t("download")
+                    enabled: !vault.working && (adapter.local ? adapter.row.selected || adapter.row.verified !== false : adapter.row.downloadable !== false)
+                    onClicked: {
+                        if (adapter.local)
+                            page.toggleAdapter(adapter.row);
+                        else {
+                            page.selectAdapter(adapter.row);
+                            page.download(adapter.row);
                         }
                     }
                 }
             }
-            VaultUi.Hint {
-                Layout.fillWidth: true
-                visible: !!vault.selected && !page.picking && (vault.loadingOptions || !!vault.optionsError || !vault.options.adapters_supported)
-                text: vault.loadingOptions ? vault.t("readingOptions") : vault.optionsError || vault.options.adapters_reason || vault.t("unsupported")
-            }
-            VaultUi.Action { visible: !!vault.optionsError; text: vault.t("retry"); onClicked: vault.loadOptions() }
+        }
+    }
+    VaultUi.Scroller {
+        id: sc
+        ColumnLayout {
+            width: sc.availableWidth
+            spacing: 9
             GridLayout {
-                visible: !page.picking && !!vault.selected && !!vault.options.adapters_supported
-                columns: page.wide ? 2 : 1; columnSpacing: 12; rowSpacing: 10; Layout.fillWidth: true
+                columns: page.desktop ? 5 : 2
+                columnSpacing: 8
+                rowSpacing: 6
+                Layout.fillWidth: true
                 ColumnLayout {
-                    Layout.preferredWidth: page.wide ? 1 : -1; Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                    ModelUi.Panel {
-                        ColumnLayout {
-                            anchors.fill: parent; spacing: 8
-                            VaultUi.Section { text: "Adapter browser" }
-                            VaultUi.Hint { text: vault.t("hubAddons") }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                VaultUi.Search {
-                                    Layout.fillWidth: true
-                                    text: vault.addonText; placeholderText: vault.t("adapterQuery"); Accessible.name: placeholderText
-                                    onTextEdited: { vault.addonText = text; vault.browsed = false; vault.addonResults = []; vault.addonError = "" }
-                                    onAccepted: vault.browseAddons()
-                                }
-                                VaultUi.Action { text: vault.t("search"); primary: true; onClicked: vault.browseAddons() }
+                    Layout.fillWidth: true
+                    Layout.columnSpan: page.desktop ? 1 : 2
+                    Layout.preferredWidth: page.desktop ? 400 : 1
+                    spacing: 2
+                    VaultUi.Heading {
+                        text: "Customize a model with an adapter."
+                        Layout.fillWidth: true
+                        font.pixelSize: 24
+                    }
+                    VaultUi.Hint {
+                        text: "Choose a compatible LoRA, then optimize the combined profile."
+                        Layout.fillWidth: true
+                    }
+                }
+                LibraryMetric {
+                    label: "GPU activity"
+                    value: typeof page.hw.utilization === "number" ? page.hw.utilization + "%" : "Unavailable"
+                    symbol: "live"
+                    tint: Theme.amber
+                }
+                LibraryMetric {
+                    label: "Measured in use"
+                    value: vault.gib(page.cap.used_mib)
+                    symbol: "capacity"
+                    tint: Theme.cyan
+                }
+                LibraryMetric {
+                    label: "Model budgets"
+                    value: vault.gib(page.cap.budget_mib)
+                    symbol: "capacity"
+                    tint: Theme.violet
+                }
+                LibraryMetric {
+                    label: "Available"
+                    value: vault.gib(page.cap.available_mib)
+                    symbol: "memory"
+                    tint: Theme.cyan
+                }
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: page.desktop ? 3 : page.wide ? 2 : 1
+                columnSpacing: 9
+                rowSpacing: 9
+                ModelUi.Panel {
+                    Layout.preferredWidth: page.desktop ? 26 : 1
+                    Layout.alignment: Qt.AlignTop
+                    ColumnLayout {
+                        anchors.fill: parent
+                        spacing: 8
+                        VaultUi.Section {
+                            text: "Adapter browser"
+                            font.pixelSize: 17
+                        }
+                        VaultUi.Hint {
+                            text: "Base model"
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 7
+                            ModelUi.Badge {
+                                visible: !!page.base.id
+                                label: Format.badge(page.base.name, page.base.kind)
+                                tint: vault.modelColor(vault.selectedId)
+                                diameter: 35
                             }
-                            VaultUi.Hint {
-                                visible: vault.loadingAddons || !!vault.addonError || (vault.browsed && !vault.addonResults.length)
+                            VaultUi.Section {
                                 Layout.fillWidth: true
-                                text: vault.loadingAddons ? vault.t("searching") : vault.addonError || vault.t("noAddons")
+                                text: page.base.name || vault.t("noBase")
+                                maximumLineCount: 2
+                                elide: Text.ElideRight
                             }
-                            Repeater {
-                                model: vault.addonResults
-                                ColumnLayout {
-                                    id: remoteRow
-                                    required property var modelData
-                                    Layout.fillWidth: true; spacing: 4
-                                    VaultUi.Rule {}
-                                    VaultUi.Label {
-                                        Layout.fillWidth: true; text: remoteRow.modelData.name || remoteRow.modelData.repo
-                                        maximumLineCount: 2; elide: Text.ElideMiddle; font.weight: Font.DemiBold
-                                    }
-                                    VaultUi.Hint { Layout.fillWidth: true; text: remoteRow.modelData.repo || ""; maximumLineCount: 2; elide: Text.ElideMiddle }
-                                    Flow {
-                                        Layout.fillWidth: true; spacing: 5
-                                        VaultUi.Action { text: "Inspect"; selected: !!page.candidate && page.key(page.candidate) === page.key(remoteRow.modelData); onClicked: page.selectAdapter(remoteRow.modelData) }
-                                        VaultUi.Action {
-                                            text: vault.t("download"); enabled: !vault.working && remoteRow.modelData.downloadable !== false
-                                            onClicked: { page.selectAdapter(remoteRow.modelData); page.download(remoteRow.modelData) }
-                                        }
-                                    }
+                        }
+                        VaultUi.Action {
+                            visible: !!vault.library.length
+                            text: vault.t(page.picking ? "cancel" : "changeModel")
+                            onClicked: page.picking = !page.picking
+                        }
+                        VaultUi.Action {
+                            visible: !vault.library.length
+                            text: vault.t("findHeading")
+                            onClicked: vault.go("find")
+                        }
+                        Repeater {
+                            model: page.picking ? vault.library : []
+                            VaultUi.Action {
+                                required property var modelData
+                                text: modelData.name
+                                selected: vault.selectedId === modelData.id
+                                onClicked: {
+                                    vault.chooseModel(modelData.id);
+                                    page.picking = false;
                                 }
                             }
                         }
-                    }
-                    ModelUi.Panel {
-                        ColumnLayout {
-                            anchors.fill: parent; spacing: 8
-                            VaultUi.Section { text: vault.t("savedAddons") }
-                            VaultUi.Hint { visible: !page.saved.length; text: vault.t("noSaved"); Layout.fillWidth: true }
-                            Repeater {
-                                model: page.saved
-                                ColumnLayout {
-                                    id: savedRow
-                                    required property var modelData
-                                    Layout.fillWidth: true; spacing: 4
-                                    VaultUi.Label { text: modelData.name || modelData.id; Layout.fillWidth: true; maximumLineCount: 2; elide: Text.ElideMiddle }
-                                    VaultUi.Hint { text: modelData.verified === false ? vault.t("verifyAgain") : modelData.selected ? vault.t("attached") : vault.t("saved"); Layout.fillWidth: true }
-                                    Flow {
-                                        Layout.fillWidth: true; spacing: 5
-                                        VaultUi.Action { text: "Inspect"; selected: !!page.candidate && page.key(page.candidate) === page.key(savedRow.modelData); onClicked: page.selectAdapter(savedRow.modelData) }
-                                        VaultUi.Action {
-                                            enabled: !vault.working && (savedRow.modelData.selected || savedRow.modelData.verified !== false)
-                                            text: vault.t(savedRow.modelData.selected ? "detach" : "attach")
-                                            onClicked: {
-                                                page.selectAdapter(savedRow.modelData)
-                                                vault.act(["use-adapter", vault.selectedId, savedRow.modelData.selected ? "--none" : savedRow.modelData.id], vault.t("updating"))
-                                            }
-                                        }
-                                    }
+                        VaultUi.Rule {}
+                        VaultUi.Hint {
+                            text: "Hugging Face search"
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            VaultUi.Search {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 50
+                                text: vault.addonText
+                                placeholderText: vault.t("adapterQuery")
+                                Accessible.name: placeholderText
+                                onTextEdited: {
+                                    vault.addonText = text;
+                                    vault.browsed = false;
+                                    vault.addonResults = [];
+                                    vault.addonError = "";
                                 }
+                                onAccepted: if (vault.options.adapters_supported)
+                                    vault.browseAddons()
+                            }
+                            VaultUi.Action {
+                                text: vault.t("search")
+                                enabled: !!vault.options.adapters_supported
+                                onClicked: vault.browseAddons()
+                            }
+                        }
+                        VaultUi.Hint {
+                            visible: vault.loadingAddons || !!vault.addonError || (vault.browsed && !vault.addonResults.length) || vault.loadingOptions || !!vault.optionsError || !!vault.selected && !vault.options.adapters_supported
+                            Layout.fillWidth: true
+                            text: vault.loadingOptions ? vault.t("readingOptions") : vault.optionsError || (!vault.options.adapters_supported ? vault.options.adapters_reason || vault.t("unsupported") : vault.loadingAddons ? vault.t("searching") : vault.addonError || vault.t("noAddons"))
+                        }
+                        VaultUi.Action {
+                            visible: !!vault.optionsError
+                            text: vault.t("retry")
+                            onClicked: vault.loadOptions()
+                        }
+                        Repeater {
+                            model: vault.addonResults
+                            AdapterItem {
+                                required property var modelData
+                                row: modelData
+                                local: false
+                            }
+                        }
+                        VaultUi.Section {
+                            text: vault.t("savedAddons")
+                        }
+                        VaultUi.Hint {
+                            visible: !page.saved.length
+                            text: vault.t("noSaved")
+                            Layout.fillWidth: true
+                        }
+                        Repeater {
+                            model: page.saved
+                            AdapterItem {
+                                required property var modelData
+                                row: modelData
+                                local: true
                             }
                         }
                     }
                 }
                 ModelUi.Panel {
-                    Layout.preferredWidth: page.wide ? 1 : -1; Layout.alignment: Qt.AlignTop
-                    highlighted: true; tint: vault.modelColor(vault.selectedId)
+                    Layout.preferredWidth: page.desktop ? 43 : 1
+                    Layout.alignment: Qt.AlignTop
                     ColumnLayout {
-                        anchors.fill: parent; spacing: 9
-                        VaultUi.Section { text: "Compatibility" }
-                        VaultUi.Label {
+                        anchors.fill: parent
+                        spacing: 13
+                        RowLayout {
                             Layout.fillWidth: true
-                            text: page.candidate ? page.candidate.name || page.candidate.file || page.candidate.id : "Select an adapter"
-                            font.weight: Font.DemiBold; maximumLineCount: 3; elide: Text.ElideMiddle
+                            spacing: 4
+                            LibraryPairCard {
+                                tint: vault.modelColor(vault.selectedId)
+                                highlighted: !!page.base.id
+                                name: page.base.name || "Choose a base model"
+                                kind: "Base model"
+                                badge: Format.badge(page.base.name, page.base.kind)
+                                leftValue: vault.gib(page.base.budget_mib)
+                                leftLabel: "budget"
+                                rightValue: vault.size(page.base.bytes) || "Unknown"
+                                rightLabel: "on disk"
+                            }
+                            NavGlyph {
+                                symbol: "link"
+                                ink: Theme.muted
+                                implicitWidth: 22
+                                implicitHeight: 22
+                            }
+                            LibraryPairCard {
+                                tint: Theme.cyan
+                                highlighted: !!page.candidate
+                                name: page.candidate ? page.candidate.name || page.candidate.filename || page.candidate.file || page.candidate.id : "Select an adapter"
+                                kind: "Adapter"
+                                leftValue: String((page.candidate || {}).format || (page.candidate || {}).source_format || "Unknown").toUpperCase()
+                                leftLabel: "format"
+                                rightValue: "LoRA"
+                                rightLabel: "type"
+                            }
                         }
-                        ModelUi.Chip {
-                            label: !page.candidate ? "Awaiting selection" : page.candidate.verified === false ? "Verification needed" : page.isLocal ? vault.t(page.candidate.selected ? "attached" : "saved") : "Compatible result"
-                            tint: !page.candidate || page.candidate.verified === false ? Theme.amber : Theme.cyan
+                        ModelUi.Panel {
+                            padding: 9
+                            tint: Theme.amber
+                            highlighted: true
+                            RowLayout {
+                                anchors.fill: parent
+                                NavGlyph {
+                                    symbol: "live"
+                                    ink: Theme.amber
+                                }
+                                VaultUi.Section {
+                                    Layout.fillWidth: true
+                                    text: "Measure the combined profile before loading."
+                                    color: Theme.amber
+                                }
+                            }
                         }
-                        VaultUi.Rule {}
-                        ModelUi.Fact { label: "Declared base"; value: (page.candidate || {}).base || (page.candidate || {}).base_model || "Unknown" }
-                        ModelUi.Fact { label: "Engine"; value: "llama.cpp" }
-                        ModelUi.Fact { label: "Source format"; value: String((page.candidate || {}).source_format || (page.candidate || {}).format || "Unknown").toUpperCase() }
-                        ModelUi.Fact { label: "Revision"; value: String((page.candidate || {}).revision || "").slice(0, 12) || "Unknown" }
-                        ModelUi.Fact { label: "Download size"; value: vault.size((page.candidate || {}).bytes || (page.candidate || {}).size) || "Unknown" }
-                        VaultUi.Rule {}
-                        VaultUi.Section { text: "Memory budgets" }
-                        CapacityGauge { vault: page.vault; compact: true; Layout.fillWidth: true }
-                        ModelUi.Fact {
-                            visible: !!page.candidate
-                            label: "Model + adapter GPU budget"
-                            value: page.candidate && page.candidate.selected && typeof page.activeProfile.gpu_required_mib === "number"
-                                   ? vault.gib(page.activeProfile.gpu_required_mib) : "Needs fit check"
+                        VaultUi.Section {
+                            text: "Profile comparison"
+                            font.pixelSize: 16
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            ModelUi.Panel {
+                                Layout.preferredWidth: 1
+                                padding: 9
+                                tint: vault.modelColor(vault.selectedId)
+                                highlighted: true
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    spacing: 6
+                                    VaultUi.Section {
+                                        text: "Base model"
+                                    }
+                                    VaultUi.Rule {}
+                                    VaultUi.Hint {
+                                        text: "Runtime budget"
+                                    }
+                                    VaultUi.Section {
+                                        text: page.saved.some(a => a.selected) ? "Unmeasured" : vault.gib(page.base.budget_mib)
+                                        Layout.fillWidth: true
+                                    }
+                                    VaultUi.Hint {
+                                        text: vault.kind(page.base.kind) || "No base selected"
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+                            ModelUi.Panel {
+                                Layout.preferredWidth: 1
+                                padding: 9
+                                tint: Theme.cyan
+                                highlighted: true
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    spacing: 6
+                                    VaultUi.Section {
+                                        text: "With adapter"
+                                    }
+                                    VaultUi.Rule {}
+                                    VaultUi.Hint {
+                                        text: "Measured GPU budget"
+                                    }
+                                    VaultUi.Section {
+                                        text: page.candidate && page.candidate.selected && typeof page.activeProfile.gpu_required_mib === "number" ? vault.gib(page.activeProfile.gpu_required_mib) : "Needs fit check"
+                                        Layout.fillWidth: true
+                                    }
+                                    VaultUi.Hint {
+                                        text: page.candidate ? page.candidate.name || page.candidate.id : "Select an adapter"
+                                        maximumLineCount: 1
+                                        elide: Text.ElideMiddle
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
                         }
                         VaultUi.Hint {
                             Layout.fillWidth: true
-                            text: (page.candidate || {}).reason || (page.candidate ? "The saved recipe depends on the selected adapter. Auto optimize measures its runtime budget." : "Choose a compatible result or a saved add-on to inspect its requirements.")
+                            text: (page.candidate || {}).reason || (page.candidate ? (page.candidate.verified === false ? vault.t("verifyAgain") : page.isLocal ? vault.t(page.candidate.selected ? "attached" : "saved") : "Download the adapter to attach it to this model.") : "Select a Hugging Face result or a saved adapter.")
                         }
-                        VaultUi.Action {
-                            visible: page.isLocal && page.canTune
-                            text: (page.candidate || {}).selected ? vault.t("optimize") : "Attach and optimize"
-                            primary: true
-                            enabled: !vault.working && (page.canAttach || !!(page.candidate || {}).selected)
-                            onClicked: {
-                                if (page.candidate.selected)
-                                    vault.act(["optimize", vault.selectedId, "--engine", "llama"], vault.t("optimizing"))
-                                else
-                                    vault.attachAndOptimize(vault.selectedId, page.candidate.id)
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 5
+                            VaultUi.Action {
+                                text: (page.candidate || {}).selected ? vault.t("optimize") : "Attach and optimize"
+                                primary: true
+                                enabled: page.isLocal && page.canTune && !vault.working && (page.canAttach || !!(page.candidate || {}).selected)
+                                onClicked: page.optimizeSelection()
                             }
+                            VaultUi.Action {
+                                visible: page.saved.some(r => r.selected)
+                                text: "Use base model only"
+                                enabled: !vault.working
+                                onClicked: vault.act(["use-adapter", vault.selectedId, "--none"], vault.t("updating"))
+                            }
+                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.columnSpan: page.wide && !page.desktop ? 2 : 1
+                    Layout.preferredWidth: page.desktop ? 31 : 1
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 9
+                    ModelUi.Panel {
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 4
+                            VaultUi.Section {
+                                text: "Compatibility"
+                                font.pixelSize: 17
+                            }
+                            RowLayout {
+                                visible: !!page.candidate
+                                Layout.fillWidth: true
+                                VaultUi.Hint {
+                                    text: "Base match"
+                                    Layout.fillWidth: true
+                                }
+                                ModelUi.Chip {
+                                    label: page.isLocal || (page.candidate || {}).compatible === true ? "Match" : (page.candidate || {}).compatible === false ? "Incompatible" : "Unknown"
+                                    tint: page.isLocal || (page.candidate || {}).compatible === true ? Theme.cyan : Theme.amber
+                                }
+                            }
+                            VaultUi.Rule {
+                                visible: !!page.candidate
+                            }
+                            ModelUi.Fact {
+                                label: "Declared base"
+                                value: (page.candidate || {}).base || (page.candidate || {}).base_model || "Unknown"
+                            }
+                            VaultUi.Rule {}
+                            ModelUi.Fact {
+                                label: "Engine"
+                                value: "llama.cpp"
+                            }
+                            VaultUi.Rule {}
+                            ModelUi.Fact {
+                                label: "Format"
+                                value: String((page.candidate || {}).source_format || (page.candidate || {}).format || "Unknown").toUpperCase()
+                            }
+                            VaultUi.Rule {}
+                            ModelUi.Fact {
+                                label: "Revision"
+                                value: String((page.candidate || {}).revision || "").slice(0, 12) || "Unknown"
+                            }
+                            VaultUi.Rule {}
+                            ModelUi.Fact {
+                                label: "Download size"
+                                value: vault.size((page.candidate || {}).bytes || (page.candidate || {}).size) || "Unknown"
+                            }
+                        }
+                    }
+                    ModelUi.Panel {
+                        LibraryMemory {
+                            anchors.fill: parent
+                            vault: page.vault
                         }
                     }
                 }

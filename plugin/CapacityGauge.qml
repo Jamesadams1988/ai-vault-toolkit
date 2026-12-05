@@ -1,11 +1,15 @@
 import QtQuick
 import QtQuick.Layouts
 import "style"
+import "CapacityPaint.js" as Paint
 
 ColumnLayout {
     id: gauge
     required property var vault
     property bool compact: false
+    property bool callouts: false
+    property bool richBar: false
+    property int cylinderHeight: Theme.compact ? 216 : 260
     property bool showLegend: !compact
     property var preview: null
     readonly property var capacity: vault.inventory.capacity || ({})
@@ -59,37 +63,26 @@ ColumnLayout {
     Item {
         id: figure
         Layout.fillWidth: true
-        implicitHeight: gauge.bar ? (gauge.compact ? 24 : 44) : (Theme.compact ? 202 : 250)
+        implicitHeight: gauge.bar ? (gauge.compact && !gauge.richBar ? 24 : 44) : gauge.cylinderHeight
         Accessible.role: Accessible.Graphic
         Accessible.name: gauge.poolName + ", " + gauge.vault.gib(gauge.capacity.total_mib) + " total"
         Accessible.description: gauge.parts.map(p => p.label + " " + gauge.vault.gib(p.size)).join(", ")
         Canvas {
             id: surface
             objectName: "capacityBandDrawing"
-            readonly property real vesselWidth: gauge.bar ? Math.max(1, width - 2) : Math.min(width * 0.82, 224)
-            readonly property real leftEdge: Math.round((width - vesselWidth) / 2)
-            readonly property real rimHeight: gauge.bar ? 0 : Math.min(10, vesselWidth / 13)
-            readonly property real topEdge: gauge.bar ? 1 : rimHeight + 3
-            readonly property real vesselHeight: Math.max(1, height - 2 * topEdge)
+            readonly property real axisWidth: gauge.bar || width < 138 ? 0 : Math.max(56, Math.min(81, 24 + gauge.vault.gib(gauge.total).length*6.6))
+            readonly property real calloutWidth: gauge.callouts && gauge.labels && !gauge.bar && width >= 294 ? Math.min(106,width*0.27) : 0
+            readonly property real vesselWidth: gauge.bar ? Math.max(1,width-4) : Math.min(228,Math.max(48,width-axisWidth-calloutWidth-12))
+            readonly property real leftEdge: gauge.bar ? 2 : Math.round(axisWidth+(width-axisWidth-calloutWidth-vesselWidth)/2)
+            readonly property real rimHeight: gauge.bar ? 0 : Math.min(9,vesselWidth/18)
+            readonly property real topEdge: gauge.bar ? 2 : rimHeight+7
+            readonly property real vesselHeight: Math.max(1,height - 2*topEdge)
             anchors.fill: parent
-            property var styleKey: [gauge.parts, gauge.total, gauge.bar, gauge.labels, gauge.short, gauge.blocked, Theme.raised,
-                                    Theme.text, Theme.line, Theme.glow, gauge.vault.appearance.theme]
+            property var styleKey: [gauge.parts,gauge.total,gauge.bar,gauge.labels,gauge.richBar,gauge.blocked,Theme.bg,Theme.text,
+                                    Theme.glow,axisWidth,calloutWidth,rimHeight]
             onStyleKeyChanged: requestPaint()
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
-
-            // The geometry uses the actual pool total as its sole scale. Missing measurements leave the
-            // vessel unfilled. The reserve stays above the model limit even while previewing an addition.
-            function rgba(color, opacity) { return Qt.alpha(color, opacity).toString() }
-            function hatch(ctx, x, y, w, h, color) {
-                ctx.save()
-                ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip()
-                ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.beginPath()
-                for (let i = -h; i < w; i += 8) {
-                    ctx.moveTo(x + i, y + h); ctx.lineTo(x + i + h, y)
-                }
-                ctx.stroke(); ctx.restore()
-            }
             function bandAt(px, py) {
                 if (!gauge.total || px < leftEdge || px > leftEdge + vesselWidth ||
                     py < topEdge || py > topEdge + vesselHeight) return null
@@ -103,90 +96,7 @@ ColumnLayout {
                     if (part) gauge.inspect(part.model, part.instance)
                 }
             }
-            onPaint: {
-                const c = getContext("2d")
-                c.reset()
-                const bar = gauge.bar
-                const w = vesselWidth
-                const x = leftEdge
-                const rim = rimHeight
-                const y = topEdge
-                const h = vesselHeight
-                const ink = Theme.text.toString()
-                c.fillStyle = Theme.raised.toString()
-                c.fillRect(x, y, w, h)
-                if (!bar) {
-                    c.beginPath(); c.ellipse(x, y + h - rim, w, 2*rim)
-                    c.fill()
-                }
-                for (const p of gauge.parts) {
-                    if (gauge.total <= 0 || p.end <= p.start) continue
-                    const cursor = p.start / gauge.total
-                    const fraction = (p.end - p.start) / gauge.total
-                    const sx = bar ? x + cursor*w : x
-                    const sy = bar ? y : y + (1 - cursor - fraction)*h
-                    const sw = bar ? fraction*w : w
-                    const sh = bar ? h : fraction*h
-                    const active = p.role === "model" || p.role === "preview"
-                    const previewPart = p.role === "preview"
-                    const empty = p.role === "free"
-                    const grad = c.createLinearGradient(sx, sy, sx + sw, sy)
-                    grad.addColorStop(0, rgba(p.tint, active ? 0.85 : empty ? 0.03 : 0.22))
-                    grad.addColorStop(0.26, rgba(p.tint, active ? 0.48 : empty ? 0.025 : 0.12))
-                    grad.addColorStop(1, rgba(p.tint, active ? 0.71 : empty ? 0.045 : 0.24))
-                    c.fillStyle = grad
-                    if (!bar && cursor === 0) {
-                        c.beginPath(); c.ellipse(sx, y + h - rim, w, 2*rim); c.fill()
-                    }
-                    c.fillRect(sx, sy, sw, sh)
-                    if (p.role === "reserve" || previewPart)
-                        hatch(c, sx, sy, sw, sh, rgba(p.tint, previewPart ? 0.65 : 0.38))
-                    c.beginPath()
-                    if (bar) { c.moveTo(sx, sy); c.lineTo(sx, sy+sh) }
-                    else { c.moveTo(sx, sy); c.bezierCurveTo(sx+sw*0.22,sy+rim*0.7,sx+sw*0.78,sy+rim*0.7,sx+sw,sy) }
-                    c.lineWidth = active ? 1.5 : 1
-                    c.strokeStyle = rgba(p.tint, active ? 0.9 : 0.45)
-                    c.stroke()
-                    if (gauge.labels && !gauge.compact && ((bar && sw > 76) || (!bar && sh >= 27))) {
-                        c.save()
-                        c.beginPath(); c.rect(sx,sy,sw,sh); c.clip()
-                        c.textAlign = "center"; c.textBaseline = "middle"
-                        c.font = "600 12px sans-serif"; c.fillStyle = ink
-                        const value = p.size - (p.end - p.start) > 0.001 ? "Exceeds capacity" : gauge.vault.gib(p.size)
-                        const middle = sy + sh/2 + 1
-                        const title = p.role === "preview" && p.model ? "Preview · " + gauge.modelName(p.model) : p.label
-                        const label = title + "  " + value
-                        if (!bar && sh >= 39 && (active || p.role === "reserve")) {
-                            let name = title
-                            while (name.length && c.measureText(name + "…").width > sw - 14)
-                                name = name.slice(0, -1)
-                            c.fillText(name === title ? name : name + "…", sx + sw/2, middle - 7)
-                            c.font = "11px sans-serif"
-                            c.fillText(value, sx + sw/2, middle + 8)
-                        } else {
-                            c.fillText(c.measureText(label).width + 8 < sw ? label : value, sx + sw/2, middle)
-                        }
-                        c.restore()
-                    }
-                }
-                c.beginPath()
-                if (bar) c.rect(x, y, w, h)
-                else {
-                    c.moveTo(x,y); c.lineTo(x,y+h)
-                    c.bezierCurveTo(x+w*0.04,y+h+rim*1.3,x+w*0.96,y+h+rim*1.3,x+w,y+h)
-                    c.lineTo(x+w,y)
-                    c.moveTo(x+w,y); c.ellipse(x,y-rim,w,rim*2)
-                }
-                if (gauge.blocked && Theme.glow > 0) {
-                    c.strokeStyle = rgba(Theme.red, Theme.glow * 0.17)
-                    c.lineWidth = 9; c.stroke()
-                    c.strokeStyle = rgba(Theme.red, Theme.glow * 0.32)
-                    c.lineWidth = 5; c.stroke()
-                }
-                c.strokeStyle = rgba(gauge.blocked ? Theme.red : Theme.muted, gauge.blocked ? 1.0 : 0.8)
-                c.lineWidth = gauge.blocked ? 2 : 1
-                c.stroke()
-            }
+            onPaint: Paint.draw(getContext("2d"),gauge,surface,Theme)
         }
     }
     VaultUi.Hint {

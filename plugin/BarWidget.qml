@@ -13,6 +13,7 @@ BarWidget {
     readonly property string controller: setting("controller", Quickshell.env("AI_VAULT_COMMAND") || "ai-vault")
     readonly property bool popoutSwitchClosing: false
     property bool opened: false
+    property bool dashboardRequested: false
     property string page: "capacity"
     property bool compactPanel: false
     readonly property var appearance: Theme.prefs
@@ -62,7 +63,7 @@ BarWidget {
         if (typeof bytes !== "number" || bytes <= 0) return ""
         if (bytes < 1000000) return Commons.I18n.formatNumber(bytes / 1000, 1) + " kB"
         if (bytes < 100000000) return Commons.I18n.formatNumber(bytes / 1000000, 1) + " MB"
-        return Commons.I18n.formatNumber(bytes / 1000000000, bytes >= 10000000000 ? 0 : 1) + " GB"
+        return Commons.I18n.formatNumber(bytes / 1000000000, bytes % 1000000000 ? 1 : 0) + " GB"
     }
     function kind(id) { return id ? strings.t("kind." + id, id) : "" }
     function gib(mib) {
@@ -106,6 +107,7 @@ BarWidget {
         act(["use-adapter",model,adapter],"Attaching adapter…")
     }
     function open() {
+        dashboardRequested = true
         opened = true
         refresh()
         if (page === "find" && source === "catalog") search()
@@ -294,9 +296,14 @@ BarWidget {
     KeyboardPanel {
         id:panel
         anchorItem:icon;bar:root.bar;owner:root;open:root.opened
-        contentWidth: Math.min(root.compactPanel ? 410 : 1320, (screen ? screen.width : 1140)-24)
-        contentHeight: Math.min(root.compactPanel ? 340 : 835, (screen ? screen.height : 850)-root.barSize-34)
-        padding:2
-        Dashboard {anchors.fill:parent;vault:root}
+        contentWidth: Math.min(root.compactPanel ? 410 : 1280, (screen ? screen.width : 1140)-24)
+        contentHeight: Math.min(root.compactPanel ? 340 : (contentWidth < 1160 ? 835 : 720), (screen ? screen.height : 850)-root.barSize-34)
+        borderSpec: Commons.Border.none()
+        padding:0
+        Loader {
+            anchors.fill:parent
+            active:root.dashboardRequested
+            sourceComponent:Dashboard { vault:root }
+        }
     }
 }
