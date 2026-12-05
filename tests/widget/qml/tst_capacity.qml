@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../../../plugin" as Vault
+import "../../../plugin/ModelFormat.js" as Format
 
 Item {
     id: windowArea
@@ -27,7 +28,7 @@ Item {
         property int previews: 0
         property int loads: 0
         function modelColor(id) { return "#bd8bff" }
-        function gib(mib) { return typeof mib === "number" ? mib / 1024 + " GiB" : "Unavailable" }
+        function formatMemory(mib) { return Format.formatGigabytes(Format.gigabytesFromMib(mib)) }
         function size(bytes) { return bytes ? (bytes / 1e9).toFixed(1) + " GB" : "" }
         function manage(id) {}
         function go(id) {}

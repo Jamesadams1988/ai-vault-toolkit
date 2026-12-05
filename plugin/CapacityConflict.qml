@@ -25,9 +25,9 @@ ColumnLayout {
     }
     readonly property real projectedTotal:proposed.reduce((n,p)=>n+p.size,0)
     readonly property string budgetTarget: typeof cap.budget_mib==="number" && typeof preview.required_mib==="number" ?
-        vault.gib(cap.budget_mib+preview.required_mib):"Unmeasured"
+        vault.formatMemory(cap.budget_mib+preview.required_mib):"Unmeasured"
     readonly property string limit:typeof cap.total_mib==="number" && typeof cap.reserve_mib==="number" ?
-        vault.gib(Math.max(0,cap.total_mib-cap.reserve_mib)):"Unmeasured"
+        vault.formatMemory(Math.max(0,cap.total_mib-cap.reserve_mib)):"Unmeasured"
     Layout.fillWidth:true
     spacing:8
     CapacityCard {
@@ -37,14 +37,14 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth:true;spacing:1
                 VaultUi.Heading {text:"This model needs more capacity.";font.pixelSize:view.wide?26:21;Layout.fillWidth:true}
-                VaultUi.Hint {text:view.requested+" needs "+vault.gib(view.required)+" of "+view.pool+"; "+vault.gib(view.available)+" is available.";Layout.fillWidth:true}
+                VaultUi.Hint {text:view.requested+" needs "+vault.formatMemory(view.required)+" of "+view.pool+"; "+vault.formatMemory(view.available)+" is available.";Layout.fillWidth:true}
             }
             Item {
                 implicitWidth:bannerLabel.implicitWidth+24;implicitHeight:38
                 visible:view.wide
                 Surface {anchors.fill:parent;tint:Theme.red;neutral:false;emphasis:1;radius:7}
                 VaultUi.Section {id:bannerLabel;anchors.centerIn:parent;font.pixelSize:15
-                    text:stateCard.hostLimit ? "Needs "+vault.gib(stateCard.deficit)+" more system RAM" :
+                    text:stateCard.hostLimit ? "Needs "+vault.formatMemory(stateCard.deficit)+" more system RAM" :
                         "Projected budgets "+view.budgetTarget+"   ·   Limit "+view.limit}
             }
             VaultUi.Action {text:"Close";quiet:true;onClicked:vault.clearPreview()}
@@ -54,7 +54,7 @@ ColumnLayout {
         Layout.fillWidth:true;columns:view.wide?3:1;columnSpacing:8;rowSpacing:8
         CapacityCard {
             visible:view.wide;Layout.fillWidth:true;Layout.preferredWidth:0.93;Layout.alignment:Qt.AlignTop
-            title:"Current capacity";icon:"memory";subtitle:vault.gib(view.cap.total_mib)+" total"
+            title:"Current capacity";icon:"memory";subtitle:vault.formatMemory(view.cap.total_mib)+" total"
             Item {
                 visible:!stateCard.hostLimit
                 Layout.fillWidth:true;implicitHeight:36
@@ -69,7 +69,7 @@ ColumnLayout {
                             c.beginPath();for(let k=0;k<width-7;k+=12){c.moveTo(k,29);c.lineTo(Math.min(width-4,k+22),4)}c.stroke()
                         }
                     }
-                    VaultUi.Section {anchors.centerIn:parent;text:vault.gib(stateCard.deficit)+" over";color:Theme.text;font.pixelSize:12}
+                    VaultUi.Section {anchors.centerIn:parent;text:vault.formatMemory(stateCard.deficit)+" over";color:Theme.text;font.pixelSize:12}
                 }
             }
             CapacityGauge {vault:view.vault;Layout.fillWidth:true;cylinderHeight:208;callouts:false;showLegend:true}
@@ -84,16 +84,16 @@ ColumnLayout {
                     ColumnLayout {
                         Layout.fillWidth:true;spacing:3
                         VaultUi.Section {text:view.requested;Layout.fillWidth:true;font.pixelSize:19}
-                        VaultUi.Label {text:vault.gib(view.required)+" required − "+vault.gib(view.available)+" available";Layout.fillWidth:true}
-                        VaultUi.Section {text:vault.gib(stateCard.deficit)+" short";color:Theme.red;font.pixelSize:18}
+                        VaultUi.Label {text:vault.formatMemory(view.required)+" required − "+vault.formatMemory(view.available)+" available";Layout.fillWidth:true}
+                        VaultUi.Section {text:vault.formatMemory(stateCard.deficit)+" short";color:Theme.red;font.pixelSize:18}
                     }
                 }
             }
             CapacityCard {
                 Layout.fillWidth:true;title:"Requested model";icon:"capacity"
-                ModelUi.Fact {label:"Runtime profile";value:vault.gib(view.required)}
+                ModelUi.Fact {label:"Runtime profile";value:vault.formatMemory(view.required)}
                 ModelUi.Fact {label:"Size on disk";value:vault.size(stateCard.model.bytes) || "Unmeasured"}
-                ModelUi.Fact {label:"Available to load";value:vault.gib(view.available)}
+                ModelUi.Fact {label:"Available to load";value:vault.formatMemory(view.available)}
             }
             CapacityCard {
                 Layout.fillWidth:true;title:"Preview only";illuminated:true;edge:Theme.red
@@ -117,13 +117,13 @@ ColumnLayout {
                                     c.stroke()
                                 }
                             }
-                            VaultUi.Section {visible:parent.width>38;anchors.centerIn:parent;text:vault.gib(modelData.size);font.pixelSize:12}
+                            VaultUi.Section {visible:parent.width>38;anchors.centerIn:parent;text:vault.formatMemory(modelData.size);font.pixelSize:12}
                         }
                     }
                 }
                 VaultUi.Section {
                     Layout.fillWidth:true;color:Theme.red;horizontalAlignment:Text.AlignHCenter
-                    text:stateCard.hostLimit ? "System RAM shortfall   "+vault.gib(stateCard.deficit) : view.budgetTarget+" projected   ·   "+view.limit+" model limit"
+                    text:stateCard.hostLimit ? "System RAM shortfall   "+vault.formatMemory(stateCard.deficit) : view.budgetTarget+" projected   ·   "+view.limit+" model limit"
                 }
                 VaultUi.Hint {Layout.fillWidth:true;text:view.preview.reason || "";visible:!!text}
             }
@@ -131,14 +131,14 @@ ColumnLayout {
         CapacityCard {
             Layout.fillWidth:true;Layout.alignment:Qt.AlignTop;Layout.preferredWidth:1.06
             title:"Make room";icon:"capacity"
-            VaultUi.Hint {Layout.fillWidth:true;text:"Free at least "+vault.gib(stateCard.deficit)+" of "+view.pool+"."}
+            VaultUi.Hint {Layout.fillWidth:true;text:"Free at least "+vault.formatMemory(stateCard.deficit)+" of "+view.pool+"."}
             CapacityCard {
                 Layout.fillWidth:true;illuminated:true;edge:Theme.amber
                 visible:stateCard.candidates.length>0
                 VaultUi.Section {text:"Review model swap";font.pixelSize:16}
                 VaultUi.Hint {
                     Layout.fillWidth:true
-                    text:stateCard.candidates.map(row=>row.instance.id+" ("+vault.gib(row.amount)+")").join(" + ")
+                    text:stateCard.candidates.map(row=>row.instance.id+" ("+vault.formatMemory(row.amount)+")").join(" + ")
                 }
                 VaultUi.Action {
                     objectName:"reviewUnloads";text:stateCard.review?"Hide running models":"Review models to unload"
@@ -166,7 +166,7 @@ ColumnLayout {
             }
             CapacityOption {text:"Configure or optimize";detail:"Review local engines and measured memory profiles.";symbol:"settings";enabled:!vault.working && !!stateCard.model.ready;onClicked:vault.manage(vault.previewId)}
             CapacityOption {text:"Check again";detail:"Use the latest available memory reading.";symbol:"memory";enabled:!vault.previewBusy && !vault.working;onClicked:vault.previewModel(vault.previewId,vault.previewEngine,view.preview.profile || "")}
-            VaultUi.Hint {text:"Protected headroom   "+vault.gib(view.cap.reserve_mib);Layout.fillWidth:true}
+            VaultUi.Hint {text:"Protected headroom   "+vault.formatMemory(view.cap.reserve_mib);Layout.fillWidth:true}
         }
     }
     CapacityCard {

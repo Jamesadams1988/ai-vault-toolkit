@@ -17,19 +17,20 @@ Config (JSON):
     "prefill_lengths": [4096, 32768],              # approximate prompt tokens for cold prefill
     "extra_body": {"chat_template_kwargs": {"enable_thinking": false}},  # merged into every request
     "temperature": 0.6,
-    "memory": {"cap_gib": 46, "probe": ["bash", "mem.sh", "srv"], "interval_s": 3},  # probe prints bytes
+    "memory": {"cap_gb": 49.4, "probe": ["bash", "mem.sh", "srv"], "interval_s": 3},  # probe prints bytes
     "require_ac": true                             # refuse to run on battery (Linux / macOS)
   }
 
 Measurements (all token counts come from the server's usage stats, never from streamed chunks):
   startup_s, ttft_short_ms, c1_decode (median of --reps), c1_all, cN_aggregate (wall clock), cN_per_stream,
   prefill_<L> (prompt_tokens / TTFT on a unique cold prompt), long-context needle retrieval (--long),
-  mem_peak_gib, flags (LOOP, REQ_FAIL, ON_BATTERY, MEM_CAP). Results are appended to ledger.jsonl.
+  mem_peak_gb, flags (LOOP, REQ_FAIL, ON_BATTERY, MEM_CAP). Results are appended to ledger.jsonl.
 A configured launch must create a dedicated server; its stop command runs after the benchmark.
 For existing servers, omit launch, stop and the memory cap.
 """
 import json, os, random, statistics, string, subprocess, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROMPTS = [  # fixed panel: acceptance and speed depend on content, so never randomise these
@@ -131,14 +132,31 @@ def on_ac():
         return True
 
 
+def memory_cap_bytes(memory):
+    caps = [(memory[key], scale) for key, scale in (("cap_gb", 10**9), ("cap_gib", 2**30))
+            if memory.get(key) is not None]
+    if not caps:
+        return None
+    if len(caps) > 1:
+        raise ValueError("Specify only one memory cap.")
+    value, scale = caps[0]
+    if type(value) not in (int, float):
+        raise ValueError("The memory cap must be a nonnegative number.")
+    amount = Decimal(str(value))
+    if not amount.is_finite() or amount < 0:
+        raise ValueError("The memory cap must be a nonnegative number.")
+    return int(amount * scale)
+
+
 class MemWatch(threading.Thread):
     def __init__(self, mcfg, on_trip):
         super().__init__(daemon=True)
         self.probe_failed = False
         self.mcfg, self.on_trip, self.peak, self.tripped, self.stop = mcfg, on_trip, 0, False, threading.Event()
+        self.cap_bytes = memory_cap_bytes(mcfg)
 
     def run(self):
-        cap = self.mcfg.get("cap_gib", 1e9) * 2**30
+        cap = self.cap_bytes
         while not self.stop.is_set():
             try:
                 sample = subprocess.run(self.mcfg["probe"], capture_output=True,
@@ -153,9 +171,9 @@ class MemWatch(threading.Thread):
                 self.on_trip()
                 return
             self.peak = max(self.peak, b)
-            if b > cap and not self.tripped:
+            if cap is not None and b > cap and not self.tripped:
                 self.tripped = True
-                log(f"MEMORY CAP EXCEEDED: {b / 2**30:.1f} GiB > {cap / 2**30:.1f} GiB")
+                log(f"MEMORY CAP EXCEEDED: {b / 10**9:.9f} GB > {cap / 10**9:.9f} GB")
                 self.on_trip()
                 return
             self.stop.wait(self.mcfg.get("interval_s", 3))
@@ -177,9 +195,10 @@ def run(cfg_path, long_ctx=None, skip_cn=False, reps=6):
                 subprocess.run(cfg["stop"], check=True, capture_output=True, timeout=120)
                 stopped = True
 
-    watch = MemWatch(cfg["memory"], stop_server) if cfg.get("memory", {}).get("probe") else None
-    if cfg.get("memory", {}).get("cap_gib") is not None and not (watch and cfg.get("launch") and cfg.get("stop")):
+    memory = cfg.get("memory", {})
+    if not (memory.get("probe") and cfg.get("launch") and cfg.get("stop")) and memory_cap_bytes(memory) is not None:
         sys.exit("A memory cap requires a probe and a dedicated server with launch and stop commands.")
+    watch = MemWatch(memory, stop_server) if memory.get("probe") else None
     launched = False
     try:
         if cfg.get("launch"):
@@ -256,7 +275,7 @@ def run(cfg_path, long_ctx=None, skip_cn=False, reps=6):
 
 def finish(res, flags, watch, cfg):
     if watch:
-        res["mem_peak_gib"] = round(watch.peak / 2**30, 2)
+        res["mem_peak_gb"] = round(watch.peak / 10**9, 2)
         if watch.tripped:
             flags.append("PROBE_FAIL" if watch.probe_failed else "MEM_CAP")
             res["ok"] = False
@@ -273,9 +292,11 @@ def show(path="ledger.jsonl"):
     rows = [json.loads(l) for l in open(path) if l.strip()]
     agg = sorted({k for d in rows for k in d if k.startswith("c") and k.endswith("_aggregate")})
     pre = sorted({k for d in rows for k in d if k.startswith("prefill_") and k[8:].isdigit()}, key=lambda k: int(k[8:]))
-    keys = ["c1_decode", *agg, *pre, "ttft_short_ms", "startup_s", "mem_peak_gib"]
+    keys = ["c1_decode", *agg, *pre, "ttft_short_ms", "startup_s", "mem_peak_gb"]
     print("name".ljust(24) + "".join(k[:13].rjust(14) for k in keys) + "  flags")
     for d in rows:
+        if "mem_peak_gb" not in d and d.get("mem_peak_gib") is not None:
+            d["mem_peak_gb"] = round(d["mem_peak_gib"] * 2**30 / 10**9, 2)
         print(d["name"][:24].ljust(24) + "".join(str(d.get(k, "-"))[:13].rjust(14) for k in keys) + "  " + ",".join(d.get("flags", [])))
 
 

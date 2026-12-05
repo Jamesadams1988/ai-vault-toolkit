@@ -9,7 +9,7 @@ Music generation with separate diffusion model, text encoders and VAE. Measured 
 
 ## Local profile
 
-The reference preset is `ace15-xl-generation` and its recorded incremental GPU budget was 15,318 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4 GiB reserve.
+The reference preset is `ace15-xl-generation` and its recorded incremental GPU budget was 15,318 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4.3 GB reserve.
 
 ```sh
 ai-vault profiles ace15-xl

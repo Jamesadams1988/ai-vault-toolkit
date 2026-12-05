@@ -77,7 +77,7 @@ Rectangle {
             Layout.fillHeight: true
             spacing: 7
             VaultUi.Heading {
-                text: vault.gib((vault.inventory.capacity || {}).available_mib) + " available"
+                text: vault.formatMemory((vault.inventory.capacity || {}).available_mib) + " available"
                 font.pixelSize: 23
             }
             VaultUi.Hint {
@@ -213,16 +213,16 @@ Rectangle {
                 Divider {}
                 VaultUi.Hint {
                     id: deviceName
-                    text: vault.statusError?"Controller unavailable":!vault.inventory.capacity?"Connecting…":((vault.inventory.hardware || {}).device_name || vault.poolTitle())+"  ·  "+vault.gib(vault.inventory.capacity.total_mib)
+                    text: vault.statusError?"Controller unavailable":!vault.inventory.capacity?"Connecting…":((vault.inventory.hardware || {}).device_name || vault.poolTitle())+"  ·  "+vault.formatMemory(vault.inventory.capacity.total_mib)
                     wrapMode:Text.NoWrap; maximumLineCount:1; Layout.maximumWidth:surface.width*0.32; Layout.preferredWidth:Math.min(deviceWidth.advanceWidth+3,surface.width*0.32)
                     TextMetrics {id:deviceWidth; font:deviceName.font;text:deviceName.text}
                 }
                 Divider {visible:surface.width>730}
-                VaultUi.Hint {visible:surface.width>730;text:vault.gib((vault.inventory.capacity || {}).budget_mib)+" model budgets"}
+                VaultUi.Hint {visible:surface.width>730;text:vault.formatMemory((vault.inventory.capacity || {}).budget_mib)+" model budgets"}
                 Divider {}
-                VaultUi.Hint {text:vault.gib((vault.inventory.capacity || {}).reserve_mib)+" protected"}
+                VaultUi.Hint {text:vault.formatMemory((vault.inventory.capacity || {}).reserve_mib)+" protected"}
                 Divider {}
-                VaultUi.Hint {text:vault.gib((vault.inventory.capacity || {}).available_mib)+" available"}
+                VaultUi.Hint {text:vault.formatMemory((vault.inventory.capacity || {}).available_mib)+" available"}
                 Item {Layout.fillWidth:true}
                 Rectangle {width:6;height:6;radius:3;color:vault.statusError?Theme.red:Theme.cyan}
                 VaultUi.Hint {text:vault.statusError?"Last reading":!vault.inventory.capacity?"Connecting":"Local controller";font.pixelSize:11}

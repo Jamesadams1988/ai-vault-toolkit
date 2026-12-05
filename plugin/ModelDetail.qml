@@ -161,7 +161,7 @@ ColumnLayout {
                             text: "Runtime budget"
                         }
                         VaultUi.Section {
-                            text: vault.gib(detailPage.currentFit.required_mib ?? detailPage.model.budget_mib)
+                            text: vault.formatMemory(detailPage.currentFit.required_mib ?? detailPage.model.budget_mib)
                             font.pixelSize: 21
                         }
                     }
@@ -425,11 +425,11 @@ ColumnLayout {
                                 spacing: 5
                                 LibraryReadout {
                                     label: "GPU budget"
-                                    value: vault.gib(detailPage.loadProfile.gpu_required_mib)
+                                    value: vault.formatMemory(detailPage.loadProfile.gpu_required_mib)
                                 }
                                 LibraryReadout {
                                     label: "RAM budget"
-                                    value: typeof detailPage.loadProfile.host_required_bytes === "number" ? vault.gib(detailPage.loadProfile.host_required_bytes / 1048576) : "Unmeasured"
+                                    value: typeof detailPage.loadProfile.host_required_bytes === "number" ? vault.formatMemory(detailPage.loadProfile.host_required_bytes / 1048576) : "Unmeasured"
                                 }
                             }
                             VaultUi.Rule {}

@@ -13,7 +13,7 @@ The numbers come from real hill-climbs (see the README's results). Use them as p
   - Arc B390 / SGLang: 113 s → 43 s.
   - 4× RTX PRO 6000 / vLLM: about 22 min → 7 min on later starts.
 - **[S: vLLM] mmap weight loading ran at about 60 MB/s on some filesystems:** 26 min for 27 GB. `--safetensors-load-strategy eager` brought it down to seconds.
-- **[G] Use one compile worker** (`TORCHINDUCTOR_COMPILE_THREADS=1`) on memory-tight machines. Compile workers held about 6 GiB of transient memory.
+- **[G] Use one compile worker** (`TORCHINDUCTOR_COMPILE_THREADS=1`) on memory-tight machines. Compile workers held about 6.4 GB of transient memory.
 - **[G] TTFT for short prompts is mostly scheduling and one forward pass.** Look at tokenizer, chat-template and sampler overheads before kernels.
 
 ## Decode
@@ -50,7 +50,7 @@ The numbers come from real hill-climbs (see the README's results). Use them as p
 - **[G] For hybrid SSM/GDN/Mamba models, state slots and page size cap concurrency, not KV tokens.**
   - SGLang refused to schedule more than 1 request until `--max-mamba-cache-size` was raised.
   - Keeping vLLM's exact 1,600-token block instead of rounding to 2,048 raised c16 from 10 to 14 streams, +17% aggregate.
-- **[G] Size the KV pool to N × context deliberately, and prove it with a concurrent full-length soak.** B390: 264K → 1.05M tokens (4 × 256K); the soak found 4/4 needles at a 36.8 GiB peak.
+- **[G] Size the KV pool to N × context deliberately, and prove it with a concurrent full-length soak.** B390: 264K → 1.05M tokens (4 × 256K); the soak found 4/4 needles at a 39.5 GB peak.
 - **[G] Enable prefix caching explicitly** and confirm `cached_tokens` > 0. Some engines disable it silently for hybrid models.
   - 66K-token turn-2 TTFT: 36 s → 0.45 s.
   - 32K-token turn-2 TTFT: 29 s → 0.95 s.

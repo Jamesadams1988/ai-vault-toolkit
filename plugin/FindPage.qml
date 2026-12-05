@@ -48,7 +48,7 @@ ColumnLayout {
         LibraryMetric {
             symbol: "memory"
             tint: Theme.cyan
-            value: vault.gib((vault.inventory.capacity || {}).available_mib)
+            value: vault.formatMemory((vault.inventory.capacity || {}).available_mib)
             label: "Available memory"
         }
         LibraryMetric {

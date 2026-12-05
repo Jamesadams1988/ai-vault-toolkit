@@ -9,7 +9,7 @@ Local Q4_K_M plus F16 projector for isolated browser control with screenshot inp
 
 ## Local profile
 
-The reference preset is `northcua-nano-1x16384-f16-g99-context` and its recorded incremental GPU budget was 7,232 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4 GiB reserve.
+The reference preset is `northcua-nano-1x16384-f16-g99-context` and its recorded incremental GPU budget was 7,232 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4.3 GB reserve.
 
 ```sh
 ai-vault profiles northcua-nano

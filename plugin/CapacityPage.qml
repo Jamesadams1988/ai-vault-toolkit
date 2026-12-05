@@ -87,7 +87,7 @@ VaultUi.Scroller {
                 ]
                 CapacityMetric {
                     required property var modelData
-                    value:vault.gib(modelData.value);label:modelData.label;detail:modelData.detail
+                    value:vault.formatMemory(modelData.value);label:modelData.label;detail:modelData.detail
                     symbol:modelData.icon;tint:modelData.tint
                 }
             }
@@ -175,7 +175,7 @@ VaultUi.Scroller {
                                 }
                                 VaultUi.Hint {
                                     Layout.fillWidth:true; maximumLineCount:1; elide:Text.ElideRight; font.pixelSize:11
-                                    text:"Disk: "+(vault.size(modelData.bytes) || "—")+"   |   Runtime: "+(modelRow.measured?vault.gib(modelData.budget):"—")
+                                    text:"Disk: "+(vault.size(modelData.bytes) || "—")+"   |   Runtime: "+(modelRow.measured?vault.formatMemory(modelData.budget):"—")
                                 }
                             }
                             ModelUi.Chip {
@@ -219,7 +219,7 @@ VaultUi.Scroller {
                 objectName: "capacityDropSurface"
                 Layout.fillWidth: true; Layout.preferredWidth: 1.02; Layout.alignment: Qt.AlignTop
                 title:page.cap.pool==="gpu"?"GPU capacity":page.pool+" capacity";icon:"memory"
-                subtitle:[page.hardware.device_name,vault.gib(page.cap.total_mib)].filter(Boolean).join("  ·  ")
+                subtitle:[page.hardware.device_name,vault.formatMemory(page.cap.total_mib)].filter(Boolean).join("  ·  ")
                 illuminated:true
                 edge:vault.previewId && (vault.previewData || {}).state==="conflict"?Theme.red:Theme.cyan
                 VaultUi.Section {
@@ -238,7 +238,7 @@ VaultUi.Scroller {
                 }
                 VaultUi.Hint {
                     text: vault.previewId && (vault.previewData || {}).state === "fits" ?
-                          vault.gib(vault.previewData.remaining_mib) + " available after loading" :
+                          vault.formatMemory(vault.previewData.remaining_mib) + " available after loading" :
                           vault.previewId && (vault.previewData || {}).state === "conflict" ?
                           "Load preview exceeds available memory" : "✥   Drag a model anywhere onto the capacity display"
                     Layout.fillWidth: true;font.italic:!vault.previewId;font.pixelSize:12

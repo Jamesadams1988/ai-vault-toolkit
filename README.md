@@ -15,7 +15,7 @@ Find an AI model that fits your computer, download it, and use it locally. The V
 - **Add-ons** finds compatible LoRAs for a downloaded base model. Attach an adapter and remeasure the combined configuration before loading.
 - **Settings** changes the theme, model colors, glow, motion, density and capacity labels. Choose a cylinder or stacked bar, or reorder and hide widgets on Live. **Compact** switches to a small desktop-bar panel with available memory and instance shortcuts.
 
-Disk sizes use decimal units. Runtime budgets, measured memory and protected headroom use binary units. The device view follows the selected GPU, system RAM or shared memory pool. The chart retains up to five minutes of samples in the current panel session.
+The panel uses decimal GB (one billion bytes) for memory capacity, runtime budgets and protected headroom. On-disk file sizes also use decimal units. The device view follows the selected GPU, system RAM or shared memory pool. The chart retains up to five minutes of samples in the current panel session.
 
 The finder estimates what will fit. Auto optimize measures a short workload on your computer. Longer conversations, several users, and larger images can need more memory. [How fitting and optimization work](vault/README.md)
 

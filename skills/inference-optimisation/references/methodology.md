@@ -43,7 +43,7 @@ Most "wins" and "regressions" in inference tuning are measurement errors. In eve
 
 ## Memory
 
-- On unified memory (Apple, Intel/AMD iGPU, GB10/Spark-class), GPU allocations bypass cgroup accounting. A MemAvailable delta showed 14 GiB where the real footprint was 29.4 GiB.
+- On unified memory (Apple, Intel/AMD iGPU, GB10/Spark-class), GPU allocations bypass cgroup accounting. A MemAvailable delta showed 15.0 GB where the real footprint was 31.6 GB.
 - Sum driver residency (Linux DRM: `drm-resident-*` in `/proc/<pid>/fdinfo`, deduplicated by `drm-client-id`) plus cgroup `anon`.
 - Track the peak with a ~1–5 s sampler, and kill the run at the cap.
 

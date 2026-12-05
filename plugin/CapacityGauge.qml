@@ -65,12 +65,12 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: gauge.bar ? (gauge.compact && !gauge.richBar ? 24 : 44) : gauge.cylinderHeight
         Accessible.role: Accessible.Graphic
-        Accessible.name: gauge.poolName + ", " + gauge.vault.gib(gauge.capacity.total_mib) + " total"
-        Accessible.description: gauge.parts.map(p => p.label + " " + gauge.vault.gib(p.size)).join(", ")
+        Accessible.name: gauge.poolName + ", " + gauge.vault.formatMemory(gauge.capacity.total_mib) + " total"
+        Accessible.description: gauge.parts.map(p => p.label + " " + gauge.vault.formatMemory(p.size)).join(", ")
         Canvas {
             id: surface
             objectName: "capacityBandDrawing"
-            readonly property real axisWidth: gauge.bar || width < 138 ? 0 : Math.max(56, Math.min(81, 24 + gauge.vault.gib(gauge.total).length*6.6))
+            readonly property real axisWidth: gauge.bar || width < 138 ? 0 : Math.max(56, Math.min(81, 24 + gauge.vault.formatMemory(gauge.total).length*6.6))
             readonly property real calloutWidth: gauge.callouts && gauge.labels && !gauge.bar && width >= 294 ? Math.min(106,width*0.27) : 0
             readonly property real vesselWidth: gauge.bar ? Math.max(1,width-4) : Math.min(228,Math.max(48,width-axisWidth-calloutWidth-12))
             readonly property real leftEdge: gauge.bar ? 2 : Math.round(axisWidth+(width-axisWidth-calloutWidth-vesselWidth)/2)
@@ -101,7 +101,7 @@ ColumnLayout {
     }
     VaultUi.Hint {
         visible: gauge.overBudget > 0
-        text: "Model budgets exceed the limit by " + gauge.vault.gib(gauge.overBudget)
+        text: "Model budgets exceed the limit by " + gauge.vault.formatMemory(gauge.overBudget)
         color: Theme.red
         Layout.fillWidth: true
     }
@@ -135,7 +135,7 @@ ColumnLayout {
                     maximumLineCount: 1
                     elide: Text.ElideRight
                 }
-                VaultUi.Hint { text: gauge.vault.gib(modelData.size) }
+                VaultUi.Hint { text: gauge.vault.formatMemory(modelData.size) }
                 TapHandler { enabled: !!legend.modelData.model; onTapped: gauge.inspect(legend.modelData.model, legend.modelData.instance) }
             }
         }

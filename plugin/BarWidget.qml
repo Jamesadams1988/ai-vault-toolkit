@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import "ModelFormat.js" as Format
 import "style"
 import qs.Ui
 import qs.Commons as Commons
@@ -66,10 +67,8 @@ BarWidget {
         return Commons.I18n.formatNumber(bytes / 1000000000, bytes % 1000000000 ? 1 : 0) + " GB"
     }
     function kind(id) { return id ? strings.t("kind." + id, id) : "" }
-    function gib(mib) {
-        return typeof mib === "number" && Number.isFinite(mib)
-            ? Commons.I18n.formatNumber(mib / 1024, mib > 0 && mib < 100 ? 2 : (mib % 1024 ? 1 : 0)) + " GiB"
-            : "Unmeasured"
+    function formatMemory(mib) {
+        return Format.formatGigabytes(Format.gigabytesFromMib(mib))
     }
     function modelColor(id) { return Theme.modelColor(id) }
     function poolTitle() {
@@ -290,7 +289,7 @@ BarWidget {
         anchors.fill:parent
         bar:root.bar
         text:root.vertical ? "AV" : root.runningModels.length ? "AV  ● "+root.runningModels.length : "AV"
-        tooltipText:"AI Vault  ·  "+root.runningModels.length+" running  ·  "+root.gib((root.inventory.capacity || {}).available_mib)+" available"
+        tooltipText:"AI Vault  ·  "+root.runningModels.length+" running  ·  "+root.formatMemory((root.inventory.capacity || {}).available_mib)+" available"
         onPressed:root.toggle()
     }
     KeyboardPanel {

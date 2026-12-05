@@ -1,9 +1,18 @@
 import QtQuick
 import QtTest
 import "../../../plugin/LiveSeries.js" as Plot
+import "../../../plugin/ModelFormat.js" as Format
 
 TestCase {
     name: "ChartMeasurements"
+
+    function test_decimal_memory_labels() {
+        compare(Format.formatGigabytes(Format.gigabytesFromMib(24576)), (25.8).toLocaleString(Qt.locale(), "f", 1) + " GB");
+        compare(Format.formatGigabytes(Format.gigabytesFromMib(4096)), (4.3).toLocaleString(Qt.locale(), "f", 1) + " GB");
+        compare(Format.formatGigabytes(Format.gigabytesFromMib(0)), (0).toLocaleString(Qt.locale(), "f", 0) + " GB");
+        compare(Format.formatGigabytes(Format.gigabytesFromMib(null)), "Unmeasured");
+        compare(Format.formatGigabytes(Format.gigabytesFromMib(1)), (0.001).toLocaleString(Qt.locale(), "f", 3) + " GB");
+    }
 
     function test_observed_bands_and_independent_total() {
         const series = [
@@ -52,13 +61,13 @@ TestCase {
             }
         ];
         const result = Plot.build(samples, series, true);
-        compare(result.peak, 14);
-        compare(result.tracks[1].runs[0][0].high, 10);
+        fuzzyCompare(result.peak, 15.032385536, 0.000000001);
+        fuzzyCompare(result.tracks[1].runs[0][0].high, 10.73741824, 0.000000001);
         compare(result.tracks[2].runs.length, 2);
-        compare(result.tracks[3].runs[0][0].low, 4);
-        compare(result.tracks[3].runs[0][0].high, 7);
+        fuzzyCompare(result.tracks[3].runs[0][0].low, 4.294967296, 0.000000001);
+        fuzzyCompare(result.tracks[3].runs[0][0].high, 7.516192768, 0.000000001);
         compare(result.tracks[3].runs[0][1].low, 0);
-        compare(result.tracks[3].latest, 2);
+        fuzzyCompare(result.tracks[3].latest, 2.147483648, 0.000000001);
     }
 
     function test_missing_and_paused_generation() {

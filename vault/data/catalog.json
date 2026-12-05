@@ -241,7 +241,7 @@
       "harnesses": [
         "northcua"
       ],
-      "quant": "Q4_K_M + vision · 6.1 GiB",
+      "quant": "Q4_K_M + vision · 6.5 GB",
       "required": [
         "computer-use/models/NorthCUA-Nano-GGUF/NorthCUA-Nano-Q4_K_M.gguf",
         "computer-use/models/NorthCUA-Nano-GGUF/mmproj-NorthCUA-Nano-f16.gguf"

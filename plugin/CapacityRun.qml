@@ -32,7 +32,7 @@ Item {
         Column {
             visible:!row.slim; spacing:0
             VaultUi.Hint {text:"Budget";font.pixelSize:10}
-            VaultUi.Section {text:row.vault.gib(row.budget?row.budget.mib:null);font.pixelSize:13}
+            VaultUi.Section {text:row.vault.formatMemory(row.budget?row.budget.mib:null);font.pixelSize:13}
         }
         VaultUi.Action {
             visible:row.entry.ready && !!row.entry.harness

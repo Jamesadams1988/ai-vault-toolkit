@@ -9,7 +9,7 @@ Dense Q4 text model for chat and coding. The reference 32K profile used layer of
 
 ## Local profile
 
-The reference preset is `qwen38-27b-1x32768-q4_0-g55-context` and its recorded incremental GPU budget was 13,978 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4 GiB reserve.
+The reference preset is `qwen38-27b-1x32768-q4_0-g55-context` and its recorded incremental GPU budget was 13,978 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4.3 GB reserve.
 
 ```sh
 ai-vault profiles qwen38-27b

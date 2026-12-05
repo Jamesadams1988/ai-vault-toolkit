@@ -4,7 +4,7 @@ Explore 18 models for text, speech, images, video, music and computer vision. Th
 
 ## Capacity dashboard and workspaces
 
-`ai-vault dashboard --usage` returns a capacity snapshot, model library, running instances, saved workspaces and the counters the engines expose. Omit `--usage` to skip scraping serving endpoints. On a discrete GPU the panel keeps the 4 GiB GPU reserve visible. CPU and shared-memory views account for system RAM separately. Other processes and outstanding reservations can reduce the amount available to another model.
+`ai-vault dashboard --usage` returns a capacity snapshot, model library, running instances, saved workspaces and the counters the engines expose. Omit `--usage` to skip scraping serving endpoints. On a discrete GPU the panel keeps the 4.3 GB GPU reserve visible. CPU and shared-memory views account for system RAM separately. Other processes and outstanding reservations can reduce the amount available to another model.
 
 ```sh
 ai-vault preview MODEL --engine llama
@@ -129,7 +129,7 @@ ai-vault open llama --instance chat
 ai-vault stop --instance chat
 ```
 
-The controller persists measured budgets in `$AI_VAULT_ROOT/manifests/profiles.json`. Each GPU launch requires 4096 MiB beyond its registered requirement after accounting for reservations from active instances. A host budget adds a 2 GiB host reserve. The CPU-only template requires a zero GPU budget and a positive host budget. Use `ai-vault watch` for live GPU sampling, or `ai-vault watch --once` for one reading. A failed fit, unavailable GPU telemetry for a GPU-backed launch, and a sampled GPU reserve violation return a nonzero status.
+The controller persists measured budgets in `$AI_VAULT_ROOT/manifests/profiles.json`. Each GPU launch requires 4096 MiB beyond its registered requirement after accounting for reservations from active instances. A host budget adds a 2.1 GB host reserve. The CPU-only template requires a zero GPU budget and a positive host budget. Use `ai-vault watch` for live GPU sampling, or `ai-vault watch --once` for one reading. A failed fit, unavailable GPU telemetry for a GPU-backed launch, and a sampled GPU reserve violation return a nonzero status.
 
 `start` returns after systemd accepts the launch. Check `status` for a ready instance and use its returned URL. Runtime diagnostics appear under `$AI_VAULT_ROOT/logs/`. A unique `--instance NAME` or `--add` starts another instance. An active name is reserved until you stop it. `check --reuse NAME` can evaluate a ready matching model and preset while crediting memory already in use. Other vault roots and unrelated services can still change live memory between samples.
 

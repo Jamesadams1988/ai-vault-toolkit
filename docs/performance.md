@@ -1,6 +1,6 @@
 # Measured text inference
 
-The original Vault ran these retrieval tests on a GeForce RTX 3090 with 24 GiB of VRAM. Each model served one request in a 32,768-token slot. The prompt occupied 32,512 tokens, and all five models retrieved the requested marker.
+The original Vault ran these retrieval tests on a GeForce RTX 3090 with 25.8 GB of VRAM. Each model served one request in a 32,768-token slot. The prompt occupied 32,512 tokens, and all five models retrieved the requested marker.
 
 | Model | KV cache | Time to first token | Decode (tokens/s) | End-to-end output (tokens/s) |
 | --- | --- | ---: | ---: | ---: |

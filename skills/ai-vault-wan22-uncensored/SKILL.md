@@ -9,7 +9,7 @@ Image-to-video with fine-tuned high/low diffusion stages and acceleration LoRAs.
 
 ## Local profile
 
-The reference preset is `wan22-uncensored-generation` and its recorded incremental GPU budget was 14,778 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4 GiB reserve.
+The reference preset is `wan22-uncensored-generation` and its recorded incremental GPU budget was 14,778 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4.3 GB reserve.
 
 ```sh
 ai-vault profiles wan22-uncensored

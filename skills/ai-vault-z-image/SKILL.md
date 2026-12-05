@@ -9,7 +9,7 @@ Text-to-image PNG with the local abliterated conditioning encoder. Measured 512Ã
 
 ## Local profile
 
-The reference preset is `z-image-generation` and its recorded incremental GPU budget was 12,163 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4 GiB reserve.
+The reference preset is `z-image-generation` and its recorded incremental GPU budget was 12,163 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4.3 GB reserve.
 
 ```sh
 ai-vault profiles z-image

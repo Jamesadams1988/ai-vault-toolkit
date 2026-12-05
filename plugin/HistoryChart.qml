@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls.Basic as Controls
 import "style"
 import "LiveSeries.js" as Data
+import "ModelFormat.js" as Format
 
 Item {
     id: chart
@@ -21,6 +22,7 @@ Item {
     Layout.fillWidth: true
     implicitHeight: (memory ? 170 : 119) + (sideLegend ? 0 : 45)
     function value(v) {
+        if (memory) return Format.formatGigabytes(v);
         return typeof v === "number" ? Number(v.toFixed(1)) + " " + unit : "Unmeasured";
     }
     Surface {
@@ -85,7 +87,7 @@ Item {
                         c.stroke();
                         if (data.valid) {
                             c.textAlign = "right";
-                            c.fillText(Number(v.toFixed(2)) + " " + chart.unit, l - 5, y + 3);
+                            c.fillText(chart.memory ? Format.formatGigabytes(v) : Number(v.toFixed(2)) + " " + chart.unit, l - 5, y + 3);
                         }
                     }
                     for (let i = 0; i <= 5; i++) {
@@ -163,7 +165,7 @@ Item {
                             if (!nearest || typeof nearest.total !== "number")
                                 continue;
                             const text = e.message.split(" · ")[0], w = c.measureText(text).width + 12;
-                            const x = X(e.time), y = Y(nearest.total / 1024);
+                            const x = X(e.time), y = Y(Format.gigabytesFromMib(nearest.total));
                             const bx = Math.max(l + 2, Math.min(x - w / 2, r - w)), by = Math.max(t + 1, y - 28);
                             if (bx <= lastEnd + 4)
                                 continue;

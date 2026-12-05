@@ -9,7 +9,7 @@ Image-to-video MP4. Measured 1280×704, 17 frames at 8 fps (2.125 seconds), 20 U
 
 ## Local profile
 
-The reference preset is `wan22-5b-generation` and its recorded incremental GPU budget was 11,246 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4 GiB reserve.
+The reference preset is `wan22-5b-generation` and its recorded incremental GPU budget was 11,246 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4.3 GB reserve.
 
 ```sh
 ai-vault profiles wan22-5b

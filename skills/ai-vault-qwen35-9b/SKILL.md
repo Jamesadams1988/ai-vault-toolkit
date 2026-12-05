@@ -9,7 +9,7 @@ The 9B text model has separate single-session and parallel serving profiles. A r
 
 ## Local profile
 
-The reference preset is `qwen35-9b-1x32768-q8_0-g99-context` and its recorded incremental GPU budget was 6,884 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4 GiB reserve.
+The reference preset is `qwen35-9b-1x32768-q8_0-g99-context` and its recorded incremental GPU budget was 6,884 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4.3 GB reserve.
 
 ```sh
 ai-vault profiles qwen35-9b

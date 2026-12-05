@@ -9,7 +9,7 @@ Mixture-of-experts text model. The reference 1,010,000-token profile used YaRN a
 
 ## Local profile
 
-The reference preset is `qwen36-35b-1x32768-q4_0-g99-context-moe14` and its recorded incremental GPU budget was 14,622 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4 GiB reserve.
+The reference preset is `qwen36-35b-1x32768-q4_0-g99-context-moe14` and its recorded incremental GPU budget was 14,622 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4.3 GB reserve.
 
 ```sh
 ai-vault profiles qwen36-35b

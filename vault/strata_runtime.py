@@ -43,10 +43,13 @@ def discovery_fit(row, hardware):
     if usable < floor or ram < 3 * GIB:
         return dict(
             unavailable,
-            reason=f"Allow {floor} GiB of GPU memory after the reserve and at least 3 GiB of available RAM.",
+            reason=(
+                f"This pack needs about {floor * GIB / 10**9:.1f} GB of GPU memory "
+                f"after the reserve and {3 * GIB / 10**9:.1f} GB of available RAM."
+            ),
         )
     # q4lite maps the PLE table from disk. Experts exceeding the GPU cache
-    # spill to pinned RAM, leaving ~10 GiB for the OS, then read from the pack.
+    # spill to pinned RAM, leaving about 10.7 GB for the OS, then read from the pack.
     required = (row.get("size") or row.get("weight_bytes") or 0) / GIB + 2
     if required <= 2:
         required = HIP_RESIDENT_GIB[tier]

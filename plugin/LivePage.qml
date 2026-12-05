@@ -92,21 +92,21 @@ VaultUi.Scroller {
                 label: "in use"
                 detail: "Measured " + page.vault.poolTitle() + " memory"
                 symbol: "capacity"
-                value: vault.gib(page.cap.used_mib)
+                value: vault.formatMemory(page.cap.used_mib)
                 tint: Theme.cyan
             }
             CapacityMetric {
                 label: "budgets"
                 detail: "Model memory reserved"
                 symbol: "capacity"
-                value: vault.gib(page.cap.budget_mib)
+                value: vault.formatMemory(page.cap.budget_mib)
                 tint: Theme.violet
             }
             CapacityMetric {
                 label: "available"
                 detail: "For another model"
                 symbol: "memory"
-                value: vault.gib(page.cap.available_mib)
+                value: vault.formatMemory(page.cap.available_mib)
                 tint: Theme.cyan
             }
         }
@@ -144,7 +144,7 @@ VaultUi.Scroller {
                             elide: Text.ElideRight
                         }
                         VaultUi.Hint {
-                            text: vault.gib(page.cap.total_mib) + " total"
+                            text: vault.formatMemory(page.cap.total_mib) + " total"
                             font.pixelSize: 11
                         }
                     }
@@ -177,7 +177,7 @@ VaultUi.Scroller {
                                 color: Theme.text
                             }
                             VaultUi.Label {
-                                text: vault.gib(modelData.mib)
+                                text: vault.formatMemory(modelData.mib)
                                 font.pixelSize: 12
                             }
                         }
@@ -195,14 +195,14 @@ VaultUi.Scroller {
                             Layout.fillWidth: true
                         }
                         VaultUi.Label {
-                            text: vault.gib(page.cap.reserve_mib)
+                            text: vault.formatMemory(page.cap.reserve_mib)
                             font.pixelSize: 12
                         }
                     }
                     VaultUi.Rule {}
                     ModelUi.Fact {
                         label: "Model budgets"
-                        value: vault.gib(page.cap.budget_mib)
+                        value: vault.formatMemory(page.cap.budget_mib)
                     }
                     Item {
                         Layout.fillWidth: true
@@ -222,7 +222,7 @@ VaultUi.Scroller {
                                 ink: Theme.cyan
                             }
                             VaultUi.Label {
-                                text: vault.gib(page.cap.available_mib) + " available"
+                                text: vault.formatMemory(page.cap.available_mib) + " available"
                                 font.bold: true
                             }
                         }
@@ -258,7 +258,7 @@ VaultUi.Scroller {
         id: memoryChart
         HistoryChart {
             title: page.cap.pool === "gpu" ? "VRAM over time" : page.vault.poolTitle() + " memory over time"
-            unit: "GiB"
+            unit: "GB"
             memory: true
             stale: !!vault.statusError
             samples: vault.history.samples
@@ -408,7 +408,7 @@ VaultUi.Scroller {
                         Layout.fillWidth: true
                         spacing: 3
                         Repeater {
-                            model: [["budget", vault.gib(detail.band ? detail.band.mib : null)], ["observed", vault.gib(detail.record.observed_mib)], ["context", typeof detail.record.context === "number" ? detail.record.context.toLocaleString(Qt.locale(), "f", 0) : "—"], ["runtime", detail.record.harness === "llama" ? "llama.cpp" : detail.record.harness || "—"]]
+                            model: [["budget", vault.formatMemory(detail.band ? detail.band.mib : null)], ["observed", vault.formatMemory(detail.record.observed_mib)], ["context", typeof detail.record.context === "number" ? detail.record.context.toLocaleString(Qt.locale(), "f", 0) : "—"], ["runtime", detail.record.harness === "llama" ? "llama.cpp" : detail.record.harness || "—"]]
                             Item {
                                 id: fact
                                 required property var modelData

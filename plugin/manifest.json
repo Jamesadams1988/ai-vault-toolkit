@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "local.ai-vault",
   "name": "Local AI Vault",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "author": "AI Vault contributors",
   "license": "MIT",
   "description": "Manage local AI capacity, run multiple models and monitor live performance",

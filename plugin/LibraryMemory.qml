@@ -51,7 +51,7 @@ ColumnLayout {
                 text: "Total capacity"
             }
             VaultUi.Section {
-                text: memory.vault.gib(memory.cap.total_mib)
+                text: memory.vault.formatMemory(memory.cap.total_mib)
                 font.pixelSize: 16
             }
             VaultUi.Rule {}
@@ -69,7 +69,7 @@ ColumnLayout {
                         border.color: Qt.lighter(color, 1.3)
                     }
                     VaultUi.Hint {
-                        text: (modelData.role === "preview" && gauge.short ? "Preview inside limit" : modelData.label) + " · " + memory.vault.gib(modelData.size)
+                        text: (modelData.role === "preview" && gauge.short ? "Preview inside limit" : modelData.label) + " · " + memory.vault.formatMemory(modelData.size)
                         Layout.fillWidth: true
                         maximumLineCount: 2
                         elide: Text.ElideRight
@@ -81,10 +81,10 @@ ColumnLayout {
                 text: "Protected headroom"
             }
             VaultUi.Section {
-                text: memory.vault.gib(memory.cap.reserve_mib)
+                text: memory.vault.formatMemory(memory.cap.reserve_mib)
             }
             ModelUi.Chip {
-                label: memory.preview && memory.preview.state === "conflict" ? (typeof memory.preview.shortfall_mib === "number" ? memory.vault.gib(memory.preview.shortfall_mib) + " short" : "Needs more capacity") : memory.vault.gib(memory.preview && memory.preview.state === "fits" ? memory.preview.remaining_mib : memory.cap.available_mib) + " available"
+                label: memory.preview && memory.preview.state === "conflict" ? (typeof memory.preview.shortfall_mib === "number" ? memory.vault.formatMemory(memory.preview.shortfall_mib) + " short" : "Needs more capacity") : memory.vault.formatMemory(memory.preview && memory.preview.state === "fits" ? memory.preview.remaining_mib : memory.cap.available_mib) + " available"
                 tint: memory.preview && memory.preview.state === "conflict" ? Theme.red : Theme.cyan
             }
         }

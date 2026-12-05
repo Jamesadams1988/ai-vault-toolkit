@@ -540,7 +540,7 @@ VaultUi.Scroller {
                 Layout.alignment: Qt.AlignTop
                 title: view.section
                 Repeater {
-                    model: view.section === "Hardware" ? [["Device", vault.inventory.hardware?.device_name || "Unavailable"], ["Memory pool", vault.poolTitle()], ["Total capacity", vault.gib(vault.inventory.capacity?.total_mib)], ["Available to load", vault.gib(vault.inventory.capacity?.available_mib)], ["Protected headroom", vault.gib(vault.inventory.capacity?.reserve_mib)]] : view.section === "Engines" ? (vault.inventory.harnesses || []).map(h => [h.name, h.installed ? "Installed" : "Unavailable"]) : view.section === "Storage" ? [["Downloaded", vault.size(vault.inventory.downloaded_bytes) || "No downloaded files"], ["Available disk space", vault.size(vault.inventory.hardware?.disk_free_bytes) || "Unmeasured"]] : []
+                    model: view.section === "Hardware" ? [["Device", vault.inventory.hardware?.device_name || "Unavailable"], ["Memory pool", vault.poolTitle()], ["Total capacity", vault.formatMemory(vault.inventory.capacity?.total_mib)], ["Available to load", vault.formatMemory(vault.inventory.capacity?.available_mib)], ["Protected headroom", vault.formatMemory(vault.inventory.capacity?.reserve_mib)]] : view.section === "Engines" ? (vault.inventory.harnesses || []).map(h => [h.name, h.installed ? "Installed" : "Unavailable"]) : view.section === "Storage" ? [["Downloaded", vault.size(vault.inventory.downloaded_bytes) || "No downloaded files"], ["Available disk space", vault.size(vault.inventory.hardware?.disk_free_bytes) || "Unmeasured"]] : []
                     ModelUi.Fact {
                         required property var modelData
                         label: modelData[0]

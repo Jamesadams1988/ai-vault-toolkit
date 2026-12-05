@@ -9,7 +9,7 @@ Archived AD-Q4_K text and vision model with matching F16 projector. Managed text
 
 ## Local profile
 
-The reference preset is `inkling2-mini-iq2-native-1x262144-dspark3` and its recorded incremental GPU budget was 16,148 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4 GiB reserve.
+The reference preset is `inkling2-mini-iq2-native-1x262144-dspark3` and its recorded incremental GPU budget was 16,148 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4.3 GB reserve.
 
 ```sh
 ai-vault profiles inkling2-mini-uncensored
@@ -20,7 +20,7 @@ ai-vault check inkling2-mini-uncensored --profile "$profile" &&
 
 ## Managed text and vision
 
-The IQ2_M NInfer text preset uses DSpark and RK4V4 KV for one 262,144-token session, including a 16 GiB host cache allowance. Its reference run retrieved an exact marker after 258,597 input tokens and produced a tool return in a separate test. A combined short-check qualification failed. Repeat each required behavior against the local build.
+The IQ2_M NInfer text preset uses DSpark and RK4V4 KV for one 262,144-token session, including a 17.2 GB host cache allowance. Its reference run retrieved an exact marker after 258,597 input tokens and produced a tool return in a separate test. A combined short-check qualification failed. Repeat each required behavior against the local build.
 
 For a Hermes client, check the endpoint's actual context against the client's requirement and run a coding fixture with a tool round trip. Match the selected runtime and weight format. The archived AD-Q4_K GGUF model supports vision with its matching F16 projector and a compatible implementation. It uses different assets from the NInfer text preset.
 

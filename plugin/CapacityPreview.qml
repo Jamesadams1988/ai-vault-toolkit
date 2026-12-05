@@ -69,11 +69,11 @@ ColumnLayout {
         columns: card.width > 660 ? 3 : 1
         rowSpacing: 4
         columnSpacing: 22
-        VaultUi.Hint { text: "Before   " + vault.gib(card.p.available_mib) + " available" }
-        VaultUi.Hint { text: "Model budget   " + vault.gib(card.p.required_mib) }
+        VaultUi.Hint { text: "Before   " + vault.formatMemory(card.p.available_mib) + " available" }
+        VaultUi.Hint { text: "Model budget   " + vault.formatMemory(card.p.required_mib) }
         VaultUi.Label {
             visible: card.fits
-            text: "After   " + vault.gib(card.p.remaining_mib) + " available"
+            text: "After   " + vault.formatMemory(card.p.remaining_mib) + " available"
             color: Theme.cyan; font.pixelSize: 13; font.weight: Font.DemiBold
         }
     }
@@ -82,7 +82,7 @@ ColumnLayout {
         Layout.fillWidth: true
         VaultUi.Hint {
             Layout.fillWidth: true
-            text: "System RAM   " + vault.gib(card.p.host_required_mib) + " required  ·  " + vault.gib(card.p.host_available_mib) + " available"
+            text: "System RAM   " + vault.formatMemory(card.p.host_required_mib) + " required  ·  " + vault.formatMemory(card.p.host_available_mib) + " available"
             color: card.hostLimit ? Theme.red : Theme.muted
         }
     }

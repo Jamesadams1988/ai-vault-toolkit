@@ -24,7 +24,7 @@ Start with the current model or workflow. Test a candidate change, keep it when 
 ## Apply it to AI Vault
 
 - Pick measures and existing model skills from [the application guide](references/applications.md).
-- Use the [AI Vault runbook](../ai-vault-runbook/SKILL.md) for trained-model launches and its 4 GiB VRAM reserve. Preserve the current archive, outputs, and active sessions. Use an isolated named run for changes and stop only the instances created for the experiment.
+- Use the [AI Vault runbook](../ai-vault-runbook/SKILL.md) for trained-model launches and its 4.3 GB VRAM reserve. Preserve the current archive, outputs, and active sessions. Use an isolated named run for changes and stop only the instances created for the experiment.
 - For serving-speed tuning, use [inference optimisation](../inference-optimisation/SKILL.md). Bring its measurements into the same quality gate. Include real tool calling, occupied context, or concurrency checks when the target workflow relies on them.
 - Read [the weight-editing guide](references/weight-updates.md) when a candidate modifies trained parameters or claims a weight-level improvement.
 - For structured case results, use [the paired comparison helper](references/paired-results.md). Store experiment evidence with the existing Vault benchmarks. Treat evaluation and deployment as separate actions. Publish or switch a live profile only within the user's task scope.

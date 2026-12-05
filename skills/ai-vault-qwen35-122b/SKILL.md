@@ -9,7 +9,7 @@ Large mixture-of-experts text model with substantial host-memory use. A referenc
 
 ## Local profile
 
-The reference preset is `qwen35-122b-1x32768-q4_0-g99-context-moe40` and its recorded incremental GPU budget was 13,571 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4 GiB reserve.
+The reference preset is `qwen35-122b-1x32768-q4_0-g99-context-moe40` and its recorded incremental GPU budget was 13,571 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4.3 GB reserve.
 
 ```sh
 ai-vault profiles qwen35-122b

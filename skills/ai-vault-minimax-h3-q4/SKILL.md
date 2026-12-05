@@ -9,7 +9,7 @@ Video generation with native stereo audio. Measured FL2VA 512×288, 124 frames a
 
 ## Local profile
 
-The reference preset is `minimax-h3-q4-generation` and its recorded incremental GPU budget was 16,464 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4 GiB reserve.
+The reference preset is `minimax-h3-q4-generation` and its recorded incremental GPU budget was 16,464 MiB. Use the budget measured on the current machine for admission. See the [shared runbook](../ai-vault-runbook/SKILL.md) for setup, instance reuse and the 4.3 GB reserve.
 
 ```sh
 ai-vault profiles minimax-h3-q4

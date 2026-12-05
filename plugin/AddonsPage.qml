@@ -141,19 +141,19 @@ ColumnLayout {
                 }
                 LibraryMetric {
                     label: "Measured in use"
-                    value: vault.gib(page.cap.used_mib)
+                    value: vault.formatMemory(page.cap.used_mib)
                     symbol: "capacity"
                     tint: Theme.cyan
                 }
                 LibraryMetric {
                     label: "Model budgets"
-                    value: vault.gib(page.cap.budget_mib)
+                    value: vault.formatMemory(page.cap.budget_mib)
                     symbol: "capacity"
                     tint: Theme.violet
                 }
                 LibraryMetric {
                     label: "Available"
-                    value: vault.gib(page.cap.available_mib)
+                    value: vault.formatMemory(page.cap.available_mib)
                     symbol: "memory"
                     tint: Theme.cyan
                 }
@@ -293,7 +293,7 @@ ColumnLayout {
                                 name: page.base.name || "Choose a base model"
                                 kind: "Base model"
                                 badge: Format.badge(page.base.name, page.base.kind)
-                                leftValue: vault.gib(page.base.budget_mib)
+                                leftValue: vault.formatMemory(page.base.budget_mib)
                                 leftLabel: "budget"
                                 rightValue: vault.size(page.base.bytes) || "Unknown"
                                 rightLabel: "on disk"
@@ -355,7 +355,7 @@ ColumnLayout {
                                         text: "Runtime budget"
                                     }
                                     VaultUi.Section {
-                                        text: page.saved.some(a => a.selected) ? "Unmeasured" : vault.gib(page.base.budget_mib)
+                                        text: page.saved.some(a => a.selected) ? "Unmeasured" : vault.formatMemory(page.base.budget_mib)
                                         Layout.fillWidth: true
                                     }
                                     VaultUi.Hint {
@@ -380,7 +380,7 @@ ColumnLayout {
                                         text: "Measured GPU budget"
                                     }
                                     VaultUi.Section {
-                                        text: page.candidate && page.candidate.selected && typeof page.activeProfile.gpu_required_mib === "number" ? vault.gib(page.activeProfile.gpu_required_mib) : "Needs fit check"
+                                        text: page.candidate && page.candidate.selected && typeof page.activeProfile.gpu_required_mib === "number" ? vault.formatMemory(page.activeProfile.gpu_required_mib) : "Needs fit check"
                                         Layout.fillWidth: true
                                     }
                                     VaultUi.Hint {

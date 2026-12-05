@@ -107,7 +107,7 @@ class CapacityTests(unittest.TestCase):
         view = dashboard.projection({"gpu_required_mib": 1024}, left, cap)
         self.assertEqual(
             view["shortfall_mib"], 2048
-        )  # 1 GiB headroom to recover, plus the model.
+        )  # 1024 MiB of headroom to recover, plus the model.
 
     def test_shared_host_reservations_and_gpu_heap_limit(self):
         hw = dict(

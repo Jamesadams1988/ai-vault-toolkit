@@ -89,7 +89,7 @@ ColumnLayout {
                     tint: Theme.cyan
                 }
                 LibraryMetric {
-                    value: vault.gib(page.cap.available_mib)
+                    value: vault.formatMemory(page.cap.available_mib)
                     label: "Available"
                     symbol: "memory"
                     tint: Theme.cyan
@@ -112,11 +112,11 @@ ColumnLayout {
                     ColumnLayout {
                         spacing: 2
                         VaultUi.Section {
-                            text: vault.poolTitle() + " capacity  ·  " + vault.gib(page.cap.total_mib)
+                            text: vault.poolTitle() + " capacity  ·  " + vault.formatMemory(page.cap.total_mib)
                             font.pixelSize: 15
                         }
                         VaultUi.Hint {
-                            text: "Model budgets   " + vault.gib(page.cap.budget_mib) + "     |     Reserve   " + vault.gib(page.cap.reserve_mib)
+                            text: "Model budgets   " + vault.formatMemory(page.cap.budget_mib) + "     |     Reserve   " + vault.formatMemory(page.cap.reserve_mib)
                         }
                     }
                     CapacityGauge {
@@ -369,11 +369,11 @@ ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 4
                             LibraryReadout {
-                                value: vault.gib(page.current.budget_mib)
+                                value: vault.formatMemory(page.current.budget_mib)
                                 label: "budget"
                             }
                             LibraryReadout {
-                                value: vault.gib(page.instance.observed_mib)
+                                value: vault.formatMemory(page.instance.observed_mib)
                                 label: "observed"
                             }
                             LibraryReadout {

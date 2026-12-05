@@ -1,9 +1,11 @@
 .pragma library
+.import "ModelFormat.js" as Format
 
 // Each filled band is one reported allocation. Missing sensor readings leave a gap.
 function read(sample, line, memory) {
     const v = line.field === "total" || line.field === "budget" ? sample[line.field] : (sample[line.field] || {})[line.id]
-    return typeof v === "number" && Number.isFinite(v) && v >= 0 ? (memory ? v / 1024 : v) : null
+    if (memory) return Format.gigabytesFromMib(v)
+    return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null
 }
 
 function build(samples, lines, memory) {

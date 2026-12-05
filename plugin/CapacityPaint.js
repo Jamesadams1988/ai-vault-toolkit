@@ -1,4 +1,6 @@
 .pragma library
+.import "ModelFormat.js" as Format
+.import "LiveSeries.js" as Plot
 
 function rgba(color, a) { return Qt.alpha(color, Math.max(0, Math.min(1, a))).toString() }
 function mix(base, color, a) { return Qt.tint(base, Qt.alpha(color, a)).toString() }
@@ -112,7 +114,7 @@ function draw(c, g, s, theme) {
         const label=p.role==="preview" ? "Preview · "+g.modelName(p.model) : p.label
         const middle=sy+sh/2+(bar?0:rim*0.67)
         if(g.labels && (bar?sw>(g.compact && !g.richBar?80:42):sh>=17)){
-            const value=p.size-(p.end-p.start)>0.01?"Exceeds capacity":g.vault.gib(p.size)
+            const value=p.size-(p.end-p.start)>0.01?"Exceeds capacity":g.vault.formatMemory(p.size)
             let name=reserve?"Protected headroom":label
             const oneLine=reserve?"Protected  "+value:p.role==="free"?value+" available":active?value:value+" used"
             const px=w>170?16:13
@@ -128,7 +130,7 @@ function draw(c, g, s, theme) {
             }
         }
         if(!bar && s.calloutWidth && p.model && p.role==="model")
-            callouts.push({middle:middle,name:label,tint:tint,value:g.vault.gib(p.size)})
+            callouts.push({middle:middle,name:label,tint:tint,value:g.vault.formatMemory(p.size)})
         c.restore()
     }
     if(bar){
@@ -167,22 +169,22 @@ function draw(c, g, s, theme) {
     if (g.total && s.axisWidth>0){
         const ax=x-10
         c.strokeStyle=rgba(ink,0.65);c.lineWidth=1;c.beginPath();c.moveTo(ax,y);c.lineTo(ax,y+h);c.stroke()
-        const units=g.total/1024
-        // Uniform tick intervals, expressed as whole GiB for common device capacities.
-        const step=units>=6?Math.max(1,Math.ceil(units/3)):units/3
+        const totalGB=Format.gigabytesFromMib(g.total)
+        const step=Plot.scale(totalGB,3).step
         const ticks=[0]
-        if(step>0)for(let v=step;v<units-step*0.35;v+=step)ticks.push(v*1024)
-        ticks.push(g.total)
+        // Leave room for the exact device capacity at the rim.
+        for(let gb=step;gb<totalGB-step*0.35;gb+=step)ticks.push(gb)
+        ticks.push(totalGB)
         for(const v of ticks){
-            const ty=at(v);c.beginPath();c.moveTo(ax-3,ty);c.lineTo(ax+5,ty);c.stroke()
-            text(c,g.vault.gib(v),ax-7,ty,ink,s.axisWidth>56?12:10,false,"right")
+            const ty=y+h*(1-v/totalGB);c.beginPath();c.moveTo(ax-3,ty);c.lineTo(ax+5,ty);c.stroke()
+            text(c,Format.formatGigabytes(v),ax-7,ty,ink,s.axisWidth>56?12:10,false,"right")
         }
         if(g.modelLimit>0 && g.modelLimit<g.total && g.labels && w>=115){
             const ty=at(g.modelLimit)+rim*0.65
             c.strokeStyle=rgba(ink,0.76);c.lineWidth=1;c.setLineDash([4,3])
             c.beginPath();c.moveTo(x+1,ty);c.lineTo(x+w-1,ty);c.stroke();c.setLineDash([])
             if(h*(g.total-g.modelLimit)/g.total>43){
-                const caption=g.vault.gib(g.modelLimit)+" model limit"
+                const caption=g.vault.formatMemory(g.modelLimit)+" model limit"
                 c.font="11px sans-serif"
                 const span=c.measureText(caption).width
                 c.fillStyle=dark;c.fillRect(center-span/2-3,ty-6,span+6,12)
