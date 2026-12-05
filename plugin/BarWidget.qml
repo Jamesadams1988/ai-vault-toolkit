@@ -11,7 +11,8 @@ BarWidget {
     moduleName: "local.ai-vault"
     implicitWidth: icon.implicitWidth
     implicitHeight: icon.implicitHeight
-    readonly property string controller: setting("controller", Quickshell.env("AI_VAULT_COMMAND") || "ai-vault")
+    readonly property string bundledController: decodeURIComponent(Qt.resolvedUrl("../vault/ai-vault").toString().slice("file://".length))
+    readonly property string controller: setting("controller", Quickshell.env("AI_VAULT_COMMAND") || bundledController)
     readonly property bool popoutSwitchClosing: false
     property bool opened: false
     property bool dashboardRequested: false

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "local.ai-vault",
-  "name": "Local AI Vault",
+  "name": "AI Vault",
   "version": "1.4.0",
   "author": "AI Vault contributors",
   "license": "MIT",
@@ -10,7 +10,7 @@
     "bar-widget"
   ],
   "entryPoints": {
-    "barWidget": "BarWidget.qml"
+    "barWidget": "plugin/BarWidget.qml"
   },
   "barWidget": {
     "displayName": "AI Vault",

@@ -4,7 +4,7 @@ import QtQuick.Controls.Basic as Controls
 import Quickshell
 import Quickshell.Io
 import qs.Ui
-import "vault" as Vault
+import "Installed plugin/plugin" as Vault
 
 ShellRoot {
     PanelWindow {

@@ -22,20 +22,23 @@ class WidgetTest(unittest.TestCase):
         folder = Path(temp.name)
         self.env = os.environ.copy()
         for name in ("DISPLAY", "WAYLAND_DISPLAY", "SWAYSOCK", "HYPRLAND_INSTANCE_SIGNATURE",
-                     "DBUS_SESSION_BUS_ADDRESS"):
+                     "DBUS_SESSION_BUS_ADDRESS", "AI_VAULT_COMMAND"):
             self.env.pop(name, None)
         self.env.update(HOME=temp.name, XDG_RUNTIME_DIR=temp.name,
                         WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1",
                         WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1",
                         QT_QUICK_BACKEND="software", QT_QPA_PLATFORM="wayland",
-                        LANG="C.UTF-8", AI_VAULT_COMMAND=str(HERE / "controller.py"))
+                        LANG="C.UTF-8")
         for name in ("CONFIG", "DATA", "STATE", "CACHE"):
             self.env["XDG_" + name + "_HOME"] = str(folder / name.lower())
         self.shell = folder / "shell"
         self.shell.mkdir()
         for name in ("Ui", "Commons"):
             (self.shell / name).symlink_to(SHELL / name)
-        (self.shell / "vault").symlink_to(HERE.parents[1] / "plugin")
+        package = self.shell / "Installed plugin"
+        shutil.copytree(HERE.parents[1] / "plugin", package / "plugin")
+        (package / "vault").mkdir()
+        shutil.copy2(HERE / "controller.py", package / "vault" / "ai-vault")
         shutil.copy(HERE / "shell.qml", self.shell)
         config = folder / "sway.conf"
         config.write_text("output HEADLESS-1 mode 1080x900\nxwayland disable\n")

@@ -2,9 +2,33 @@
 
 Find an AI model that fits your computer, download it, and use it locally. The Vault includes an Omarchy desktop panel and a Linux command-line tool.
 
-![AI Vault’s combined live dashboard with charts, measured launch recipes, a running instance and a banded memory cylinder](docs/preview.png)
+![AI Vault’s combined live dashboard with charts, measured launch recipes, a running instance and a banded memory cylinder](preview.png)
 
 *Captured from the installed Omarchy plugin.* [Live dashboard](docs/live-preview.png) · [Native interface gallery](docs/interface-gallery.jpg)
+
+## Install the Omarchy plugin
+
+Install the plugin on an Omarchy desktop with the Quickshell plugin system, Git, and Python 3.11 or later.
+
+```sh
+omarchy plugin add https://github.com/Jamesadams1988/ai-vault-toolkit --enable
+```
+
+Choose a bar position when prompted, then click **AV** to open **Live & capacity**. The plugin includes its Python controller. Open **Find** to browse Hugging Face, or use **Settings → Storage** to connect an existing model folder.
+
+Hugging Face searches and downloads need an internet connection. To run models, you also need a working systemd user session and a compatible inference engine. For example, install llama.cpp or Ollama for a supported GGUF text model. **Settings → Harnesses** shows which tools are installed and where to get others. [Engine and hardware requirements](vault/README.md)
+
+To update a Git-installed copy, run `omarchy plugin update local.ai-vault`. If you installed an earlier version by hand, back up any edits to the plugin directory and follow the removal steps below before using the new install command. An existing controller override continues to take precedence over the bundled controller.
+
+## Remove the plugin
+
+Unload any running models from **Live & capacity**, then remove the widget with this command.
+
+```sh
+omarchy plugin remove local.ai-vault
+```
+
+Models, recipes, and workspaces stay in your Vault data directory (normally `~/.local/share/ai-vault-toolkit`). Libraries stored outside the plugin and separately installed engines also survive removal. To hide the widget temporarily, use `omarchy plugin disable local.ai-vault`. Restore it with `omarchy plugin enable local.ai-vault`.
 
 ## Use the panel
 
@@ -49,16 +73,6 @@ cp -Ri skills/ai-vault-runbook skills/ai-vault-qwen35-4b "$skill_dir/"
 export PATH="$PWD/vault:$PATH"
 ```
 
-## Omarchy bar plugin
+## License
 
-From the repository root on an Omarchy desktop, install the widget and point it at this checkout.
-
-```sh
-plugin_dir="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/local.ai-vault"
-mkdir -p "$plugin_dir"
-cp -Ri plugin/. "$plugin_dir/"
-omarchy plugin enable local.ai-vault
-omarchy bar set local.ai-vault controller "$PWD/vault/ai-vault"
-```
-
-Open **AV** on the bar. **Live & capacity** is the starting view. Open **Find** for your first download.
+The Omarchy plugin is distributed under the [MIT License](LICENSE). Model weights, adapters, and third-party engines have their own licenses. See the publisher’s model card or project for its terms.
